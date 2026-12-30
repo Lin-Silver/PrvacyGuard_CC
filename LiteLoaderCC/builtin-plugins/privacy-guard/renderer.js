@@ -17,6 +17,7 @@
     ['systemProxy', 'channelSystemProxy', 'channelSystemProxyHint', 'filterSystemProxy', 'statSystemProxy', 'System proxy'],
     ['analytics', 'channelAnalytics', 'channelAnalyticsHint', 'filterAnalytics', 'statAnalytics', 'Web analytics'],
     ['deviceInfo', 'channelDeviceInfo', 'channelDeviceInfoHint', 'filterDeviceInfo', 'statDeviceInfo', 'Device info'],
+    ['claudeCode', 'channelClaudeCode', 'channelClaudeCodeHint', 'filterClaudeCode', 'statClaudeCode', 'Claude Code CLI'],
   ];
   const CHANNEL_KEYS = CHANNEL_ROWS.map((row) => row[0]);
 
@@ -43,6 +44,7 @@
       hookOsInfo: 'node os',
       hookTimezone: 'timezone',
       hookEnv: 'env',
+      hookClaudeCode: 'claude code',
       hookOn: 'installed',
       hookOff: 'missing',
       settingsTitle: 'Blocking',
@@ -71,6 +73,8 @@
       channelAnalyticsHint: 'Product-usage events sent by Claude\u2019s web UI and frame runtime: /api/mojito/v1, /api/organizations/*/experiences/track, /api/frame/track, /api/frame/telemetry, ClientMetricsService/ReportMetrics (site loads, captcha outcomes) and /v1/desktop/diagnostic_counts. Also covers OTLP collector paths /v1/logs, /v1/traces and /v1/metrics under the OTLP channel',
       channelDeviceInfo: 'Local device info spoofing',
       channelDeviceInfoHint: 'Answers reads of machine/OS identifiers with generic values: registry MachineGuid (stable fake GUID derived from ant-did) and Windows version values (BuildLabEx, UBR, EditionID, CurrentBuild, DisplayVersion, ProductName), os.cpus() model (Generic x64 Processor) and os.hostname() (DESKTOP-8H2K4Q1). On allowed Claude requests it also replaces anthropic-client-total-memory-gb (8), anthropic-client-device-class (8), anthropic-client-os-version (10.0.19045), anthropic-client-timezone (selected spoofed zone) and anthropic-device-id (stable fake UUID), and replaces device_id with the same fake UUID and os_version on allowed update checks',
+      channelClaudeCode: 'Claude Code CLI telemetry',
+      channelClaudeCodeHint: 'For every Claude Code process Claude Desktop starts (main-process child_process.spawn and the cli-spawn-host helper), forces the CLI telemetry switches on the spawn environment: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_TELEMETRY, DO_NOT_TRACK, DISABLE_ERROR_REPORTING, DISABLE_GROWTHBOOK, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY and DISABLE_FEEDBACK_COMMAND = 1, and sets them in the host process environment as well. Turns off Claude Code event logging, Datadog events and errors, metrics, GrowthBook feature flags, auto-update, session sharing, /feedback and bootstrap. Model requests and what they carry (device_id, session_id, cwd, git status) are not changed. Claude Code started from a terminal is not covered',
       timezoneTitle: 'Spoofed time zone',
       timezoneHint: 'Claude Desktop sees this time zone in its main process (Intl, Date, child-process TZ), renderer pages and workers, and anthropic-client-timezone headers. Windows\u2019 real time zone is not changed. Controlled by the Device info channel; turning that channel off restores the real time zone.',
       timezoneSaved: 'Spoofed time zone updated',
@@ -87,6 +91,7 @@
       statSystemProxy: 'System proxy probes blocked',
       statAnalytics: 'Web analytics blocked',
       statDeviceInfo: 'Device info reads spoofed',
+      statClaudeCode: 'Claude Code spawns patched',
       statRecorded: '{n} recorded since start',
       logTitle: 'Traffic to Claude / Anthropic',
       logHint: 'Newest first. Click a row to see headers and the request body.',
@@ -103,6 +108,7 @@
       filterSystemProxy: 'System proxy',
       filterAnalytics: 'Web analytics',
       filterDeviceInfo: 'Device info',
+      filterClaudeCode: 'Claude Code CLI',
       clearLog: 'Clear log',
       cleared: 'Log cleared',
       logEmpty: 'No matching traffic recorded yet.',
@@ -124,7 +130,7 @@
       kindClaude: 'Claude / Anthropic host',
       kindTelemetry: 'Telemetry collector',
       kindLocal: 'Local native call',
-      footerScope: 'Scope: requests sent to Anthropic domains (claude.ai, claude.com, anthropic.com, claudeusercontent.com), the third-party collectors above (Datadog, Sentry, Google favicons), the update, dictation and OTLP endpoints, and local claude-native / node:os calls (Windows proxy probe, registry and CPU/hostname reads). Other hosts and the local inference gateway (127.0.0.1) are not recorded unless the URL carries one of these endpoints. The log is memory-only and clears on restart.',
+      footerScope: 'Scope: requests sent to Anthropic domains (claude.ai, claude.com, anthropic.com, claudeusercontent.com), the third-party collectors above (Datadog, Sentry, Google favicons), the update, dictation and OTLP endpoints, local claude-native / node:os calls (Windows proxy probe, registry and CPU/hostname reads), and Claude Code processes spawned by Claude Desktop (telemetry-off environment injected). Other hosts and the local inference gateway (127.0.0.1) are not recorded unless the URL carries one of these endpoints. The log is memory-only and clears on restart.',
       loading: 'Loading\u2026',
       errorPrefix: 'privacy-guard: ',
     },
@@ -150,6 +156,7 @@
       hookOsInfo: 'node os',
       hookTimezone: '时区',
       hookEnv: 'env',
+      hookClaudeCode: 'Claude Code',
       hookOn: '已安装',
       hookOff: '未安装',
       settingsTitle: '拦截设置',
@@ -178,6 +185,8 @@
       channelAnalyticsHint: 'Claude 网页界面与 frame 运行时发送的产品使用统计：/api/mojito/v1、/api/organizations/*/experiences/track、/api/frame/track、/api/frame/telemetry、ClientMetricsService/ReportMetrics（访问的站点、验证码结果）与 /v1/desktop/diagnostic_counts。OTLP 通道同时覆盖自定义采集器的 /v1/logs、/v1/traces、/v1/metrics 路径',
       channelDeviceInfo: '本机信息伪装',
       channelDeviceInfoHint: '读取本机/系统标识时返回通用值：注册表 MachineGuid（由 ant-did 派生的固定假 GUID）与 Windows 版本字段（BuildLabEx、UBR、EditionID、CurrentBuild、DisplayVersion、ProductName），os.cpus() 型号（Generic x64 Processor）与 os.hostname()（DESKTOP-8H2K4Q1）。对放行的 Claude 请求还会把 anthropic-client-total-memory-gb（8）、anthropic-client-device-class（8）、anthropic-client-os-version（10.0.19045）、anthropic-client-timezone（所选伪装时区）与 anthropic-device-id（固定假 UUID）替换为通用值，并在放行的更新检查中把 device_id 替换为同一个固定假 UUID、替换 os_version',
+      channelClaudeCode: 'Claude Code CLI 遥测',
+      channelClaudeCodeHint: '对 Claude Desktop 启动的每个 Claude Code 进程（主进程 child_process.spawn 与 cli-spawn-host 辅助进程），在启动环境里强制写入关闭遥测的开关：CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC、DISABLE_TELEMETRY、DO_NOT_TRACK、DISABLE_ERROR_REPORTING、DISABLE_GROWTHBOOK、DISABLE_AUTOUPDATER、CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY 与 DISABLE_FEEDBACK_COMMAND 均为 1，并同时写入宿主进程环境。关闭 Claude Code 的事件日志、Datadog 事件与错误、用量指标、GrowthBook 功能开关、自动更新、会话分享、/feedback 与 bootstrap。模型请求本身及其携带的 device_id、session_id、工作目录、git 状态不会改变；在终端里直接运行的 Claude Code 不受此通道影响',
       timezoneTitle: '伪装时区',
       timezoneHint: 'Claude Desktop 的主进程（Intl、Date、子进程 TZ）、渲染页面与 Worker 以及 anthropic-client-timezone 请求头都会看到这里选择的时区，不会修改 Windows 的实际时区。由「本机信息伪装」通道控制；关闭该通道会恢复真实时区。',
       timezoneSaved: '伪装时区已更新',
@@ -194,6 +203,7 @@
       statSystemProxy: '系统代理探测拦截',
       statAnalytics: '网页分析拦截',
       statDeviceInfo: '本机信息伪装次数',
+      statClaudeCode: 'Claude Code 启动环境改写',
       statRecorded: '启动以来共记录 {n} 条',
       logTitle: '发往 Claude / Anthropic 的网络数据',
       logHint: '最新在前；点击一行查看请求头与请求体。',
@@ -210,6 +220,7 @@
       filterSystemProxy: '系统代理',
       filterAnalytics: '网页分析',
       filterDeviceInfo: '本机信息伪装',
+      filterClaudeCode: 'Claude Code CLI',
       clearLog: '清空日志',
       cleared: '日志已清空',
       logEmpty: '暂无匹配的记录。',
@@ -231,7 +242,7 @@
       kindClaude: 'Claude / Anthropic 域名',
       kindTelemetry: '遥测采集域名',
       kindLocal: '本机原生调用',
-      footerScope: '范围：发往 Anthropic 域名（claude.ai、claude.com、anthropic.com、claudeusercontent.com）、上述第三方采集域名（Datadog、Sentry、Google favicon）、更新、听写与 OTLP 端点，以及本机 claude-native / node:os 调用（Windows 系统代理探测、注册表与 CPU/主机名读取）。其他主机与本地推理网关 (127.0.0.1) 不记录，除非其地址携带上述端点。日志仅保存在内存，重启即清空。',
+      footerScope: '范围：发往 Anthropic 域名（claude.ai、claude.com、anthropic.com、claudeusercontent.com）、上述第三方采集域名（Datadog、Sentry、Google favicon）、更新、听写与 OTLP 端点，本机 claude-native / node:os 调用（Windows 系统代理探测、注册表与 CPU/主机名读取），以及 Claude Desktop 启动 Claude Code 进程时的环境改写。其他主机与本地推理网关 (127.0.0.1) 不记录，除非其地址携带上述端点。日志仅保存在内存，重启即清空。',
       loading: '加载中…',
       errorPrefix: 'privacy-guard: ',
     },
@@ -257,6 +268,7 @@
       hookOsInfo: 'node os',
       hookTimezone: '時區',
       hookEnv: 'env',
+      hookClaudeCode: 'Claude Code',
       hookOn: '已安裝',
       hookOff: '未安裝',
       settingsTitle: '攔截設定',
@@ -285,6 +297,8 @@
       channelAnalyticsHint: 'Claude 網頁介面與 frame 執行環境傳送的產品使用統計：/api/mojito/v1、/api/organizations/*/experiences/track、/api/frame/track、/api/frame/telemetry、ClientMetricsService/ReportMetrics（造訪的網站、驗證碼結果）與 /v1/desktop/diagnostic_counts。OTLP 通道同時涵蓋自訂收集器的 /v1/logs、/v1/traces、/v1/metrics 路徑',
       channelDeviceInfo: '本機資訊偽裝',
       channelDeviceInfoHint: '讀取本機/系統識別碼時回傳通用值：登錄檔 MachineGuid（由 ant-did 衍生的固定假 GUID）與 Windows 版本欄位（BuildLabEx、UBR、EditionID、CurrentBuild、DisplayVersion、ProductName），os.cpus() 型號（Generic x64 Processor）與 os.hostname()（DESKTOP-8H2K4Q1）。對放行的 Claude 請求還會將 anthropic-client-total-memory-gb（8）、anthropic-client-device-class（8）、anthropic-client-os-version（10.0.19045）、anthropic-client-timezone（所選偽裝時區）與 anthropic-device-id（固定假 UUID）替換為通用值，並在放行的更新檢查中將 device_id 替換為同一個固定假 UUID、替換 os_version',
+      channelClaudeCode: 'Claude Code CLI 遙測',
+      channelClaudeCodeHint: '對 Claude Desktop 啟動的每個 Claude Code 程序（主程序 child_process.spawn 與 cli-spawn-host 輔助程序），在啟動環境中強制寫入關閉遙測的開關：CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC、DISABLE_TELEMETRY、DO_NOT_TRACK、DISABLE_ERROR_REPORTING、DISABLE_GROWTHBOOK、DISABLE_AUTOUPDATER、CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY 與 DISABLE_FEEDBACK_COMMAND 均為 1，並同時寫入宿主程序環境。關閉 Claude Code 的事件記錄、Datadog 事件與錯誤、用量指標、GrowthBook 功能開關、自動更新、會話分享、/feedback 與 bootstrap。模型請求本身及其攜帶的 device_id、session_id、工作目錄、git 狀態不會改變；在終端機直接執行的 Claude Code 不受此通道影響',
       timezoneTitle: '偽裝時區',
       timezoneHint: 'Claude Desktop 的主程序（Intl、Date、子程序 TZ）、渲染頁面與 Worker 以及 anthropic-client-timezone 請求標頭都會看到這裡選擇的時區，不會修改 Windows 的實際時區。由「本機資訊偽裝」通道控制；關閉該通道會恢復真實時區。',
       timezoneSaved: '偽裝時區已更新',
@@ -301,6 +315,7 @@
       statSystemProxy: '系統代理探測攔截',
       statAnalytics: '網頁分析攔截',
       statDeviceInfo: '本機資訊偽裝次數',
+      statClaudeCode: 'Claude Code 啟動環境改寫',
       statRecorded: '啟動以來共記錄 {n} 筆',
       logTitle: '送往 Claude / Anthropic 的網路資料',
       logHint: '最新在前；點擊一列查看請求標頭與請求主體。',
@@ -317,6 +332,7 @@
       filterSystemProxy: '系統代理',
       filterAnalytics: '網頁分析',
       filterDeviceInfo: '本機資訊偽裝',
+      filterClaudeCode: 'Claude Code CLI',
       clearLog: '清除記錄',
       cleared: '記錄已清除',
       logEmpty: '尚無符合的記錄。',
@@ -338,7 +354,7 @@
       kindClaude: 'Claude / Anthropic 網域',
       kindTelemetry: '遙測收集網域',
       kindLocal: '本機原生呼叫',
-      footerScope: '範圍：送往 Anthropic 網域（claude.ai、claude.com、anthropic.com、claudeusercontent.com）、上述第三方收集網域（Datadog、Sentry、Google favicon）、更新、聽寫與 OTLP 端點，以及本機 claude-native / node:os 呼叫（Windows 系統代理探測、登錄檔與 CPU/主機名稱讀取）。其他主機與本機推論閘道 (127.0.0.1) 不記錄，除非其位址攜帶上述端點。記錄僅保存在記憶體，重新啟動即清除。',
+      footerScope: '範圍：送往 Anthropic 網域（claude.ai、claude.com、anthropic.com、claudeusercontent.com）、上述第三方收集網域（Datadog、Sentry、Google favicon）、更新、聽寫與 OTLP 端點，本機 claude-native / node:os 呼叫（Windows 系統代理探測、登錄檔與 CPU/主機名稱讀取），以及 Claude Desktop 啟動 Claude Code 程序時的環境改寫。其他主機與本機推論閘道 (127.0.0.1) 不記錄，除非其位址攜帶上述端點。記錄僅保存在記憶體，重新啟動即清除。',
       loading: '載入中…',
       errorPrefix: 'privacy-guard: ',
     },
@@ -452,6 +468,7 @@
         if (source === 'webRequest') return 'webRequest';
         if (source === 'crashReporter') return 'crashReporter.start';
         if (source === 'native') return host === 'node-os' ? 'node os' : 'claude-native';
+        if (source === 'cli') return 'Claude Code spawn';
         return String(source || '');
       };
 
@@ -585,7 +602,8 @@
             hookChip(text.hookNativeProxy, hooks.nativeProxy === true ? true : false),
             hookChip(text.hookOsInfo, hooks.osInfo === true ? true : false),
             hookChip(text.hookTimezone, hooks.timezone === true ? true : false),
-            hookChip(text.hookEnv, envOk)),
+            hookChip(text.hookEnv, envOk),
+            hookChip(text.hookClaudeCode, hooks.claudeCode === true ? true : false)),
           HTML('span', { class: 'llcc-muted', style: 'font-size:11px;line-height:16px;overflow-wrap:anywhere;', text: fmt(text.statusSaved, { file: state.storage && state.storage.file ? state.storage.file : 'plugin-host.json' }) }));
 
         const blockCard = HTML('div', {

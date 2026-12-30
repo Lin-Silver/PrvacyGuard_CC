@@ -94,6 +94,7 @@ module.exports = function (ctx) {
     timezone: false,
     webRequest: false,
     env: false,
+    claudeCode: false,
     details: { webRequest: '' },
   };
   const blockLogCounts = new Map();
@@ -360,14 +361,18 @@ module.exports = function (ctx) {
   try { hookStatus.crashReporter = hooks.installCrashReporterHook(electron ? electron.crashReporter : null, hookOptions); } catch (err) { log('crashReporter hook failed:', err && err.message ? err.message : err); }
   try { hookStatus.nativeProxy = hooks.installNativeProxyHook(hookOptions); } catch (err) { log('native proxy hook failed:', err && err.message ? err.message : err); }
   try { hookStatus.osInfo = hooks.installOsInfoHook(hookOptions); } catch (err) { log('os info hook failed:', err && err.message ? err.message : err); }
+  try { hookStatus.claudeCode = hooks.installClaudeCodeHook(hookOptions, electron); } catch (err) { log('claude code hook failed:', err && err.message ? err.message : err); }
 
   // Child processes (Claude Code and other helpers) inherit these switches.
-  const envGuard = hooks.createEnvGuard(process.env);
+  // The env guard sets the eventLogging switches in this process's environment
+  // and the Claude Code switches in every Claude Code spawn.
+  const envGuard = hooks.createEnvGuard(process.env, [...hooks.ENV_KEYS, ...hooks.CLI_ENV_KEYS]);
   function applyEnv() {
-    const want = settings.enabled === true && settings.channels.eventLogging === true;
+    const base = settings.enabled === true && settings.channels.eventLogging === true;
+    const cli = settings.enabled === true && settings.channels.claudeCode === true;
     try {
-      envGuard.apply(want);
-      hookStatus.env = envGuard.active;
+      envGuard.apply([...(base ? hooks.ENV_KEYS : []), ...(cli ? hooks.CLI_ENV_KEYS : [])]);
+      hookStatus.env = base;
     } catch (err) {
       hookStatus.env = false;
       log('env guard failed:', err && err.message ? err.message : err);
@@ -406,6 +411,9 @@ module.exports = function (ctx) {
     if (!hookStatus.osInfo) {
       try { hookStatus.osInfo = hooks.installOsInfoHook(hookOptions); } catch (err) { log('os info hook failed (ready):', err && err.message ? err.message : err); }
     }
+    if (!hookStatus.claudeCode) {
+      try { hookStatus.claudeCode = hooks.installClaudeCodeHook(hookOptions, electron); } catch (err) { log('claude code hook failed (ready):', err && err.message ? err.message : err); }
+    }
     const ok = applyWebRequest();
     try {
       if (electron && electron.session && electron.session.defaultSession) installTimezonePreload(electron.session.defaultSession);
@@ -424,7 +432,7 @@ module.exports = function (ctx) {
       + ' hooks: fetch=' + hookStatus.netFetch + ' nodeFetch=' + hookStatus.nodeFetch + ' request=' + hookStatus.netRequest
       + ' websocket=' + hookStatus.netWebSocket
       + ' webRequest=' + ok + ' crashReporter=' + hookStatus.crashReporter
-      + ' nativeProxy=' + hookStatus.nativeProxy + ' osInfo=' + hookStatus.osInfo + ' timezone=' + hookStatus.timezone + ' env=' + hookStatus.env);
+      + ' nativeProxy=' + hookStatus.nativeProxy + ' osInfo=' + hookStatus.osInfo + ' timezone=' + hookStatus.timezone + ' env=' + hookStatus.env + ' claudeCode=' + hookStatus.claudeCode);
   });
 
   function viewState() {
@@ -504,6 +512,6 @@ module.exports = function (ctx) {
 
   log('initialized: netFetch=' + hookStatus.netFetch + ' nodeFetch=' + hookStatus.nodeFetch + ' netRequest=' + hookStatus.netRequest
     + ' netWebSocket=' + hookStatus.netWebSocket + ' crashReporter=' + hookStatus.crashReporter
-    + ' nativeProxy=' + hookStatus.nativeProxy + ' osInfo=' + hookStatus.osInfo + ' timezone=' + hookStatus.timezone + ' env=' + hookStatus.env
+    + ' nativeProxy=' + hookStatus.nativeProxy + ' osInfo=' + hookStatus.osInfo + ' timezone=' + hookStatus.timezone + ' env=' + hookStatus.env + ' claudeCode=' + hookStatus.claudeCode
     + ' blocking=' + (settings.enabled ? 'on' : 'off') + ' tz=' + (timezoneZone() || 'off'));
 };

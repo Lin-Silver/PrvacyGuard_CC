@@ -3,7 +3,7 @@
 // Claude/Anthropic, which ones are telemetry, and small formatting helpers.
 // Kept free of Electron so the rules can be tested with plain Node.
 
-const CHANNELS = ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo'];
+const CHANNELS = ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo', 'claudeCode'];
 const PREVIEW_LIMIT = 4000;
 
 // Time zones offered in the settings page. Any valid IANA name is accepted
