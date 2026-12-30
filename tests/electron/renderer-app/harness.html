@@ -54,7 +54,7 @@
 (() => {
   const now = Date.now();
   const state = {
-    settings: { enabled: true, observe: true, channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true }, timezone: 'UTC' },
+    settings: { enabled: true, observe: true, channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true, claudeCode: true }, timezone: 'UTC' },
     timezones: ['UTC', 'America/New_York', 'Asia/Tokyo', 'Europe/London'],
     timezoneActive: true,
     stats: {
@@ -62,11 +62,12 @@
       byChannel: {
         eventLogging: { blocked: 1, allowed: 0 }, rum: { blocked: 2, allowed: 0 }, crash: { blocked: 1, allowed: 0 },
         updater: { blocked: 0, allowed: 0 }, favicons: { blocked: 0, allowed: 0 }, dictation: { blocked: 0, allowed: 0 }, otlp: { blocked: 0, allowed: 0 },
-        systemProxy: { blocked: 1, allowed: 0 }, analytics: { blocked: 0, allowed: 0 }, deviceInfo: { blocked: 1, allowed: 0 },
+        systemProxy: { blocked: 1, allowed: 0 }, analytics: { blocked: 0, allowed: 0 }, deviceInfo: { blocked: 1, allowed: 0 }, claudeCode: { blocked: 1, allowed: 0 },
       },
     },
-    hooks: { netFetch: true, nodeFetch: true, netRequest: true, netWebSocket: true, webRequest: true, crashReporter: true, nativeProxy: true, osInfo: true, timezone: true, env: true, details: { webRequest: 'installed' } },
+    hooks: { netFetch: true, nodeFetch: true, netRequest: true, netWebSocket: true, webRequest: true, crashReporter: true, nativeProxy: true, osInfo: true, timezone: true, env: true, claudeCode: true, details: { webRequest: 'installed' } },
     entries: [
+      { id: 9, at: now - 2500, source: 'cli', method: 'SPAWN', url: 'cli://claude-code/env', host: 'claude-code', path: '/env', channel: 'claudeCode', hostKind: 'local', blocked: true, status: null, bytes: 0, responseBytes: 0, headers: [], bodyPreview: '{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","DISABLE_TELEMETRY":"1","DO_NOT_TRACK":"1","DISABLE_ERROR_REPORTING":"1","DISABLE_GROWTHBOOK":"1","DISABLE_AUTOUPDATER":"1","CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY":"1","DISABLE_FEEDBACK_COMMAND":"1"}', error: '', note: 'blocked locally; injected telemetry-off environment for Claude Code (cli-spawn-host): CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, DISABLE_TELEMETRY, DO_NOT_TRACK, DISABLE_ERROR_REPORTING, DISABLE_GROWTHBOOK, DISABLE_AUTOUPDATER, CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY, DISABLE_FEEDBACK_COMMAND' },
       { id: 8, at: now - 3000, source: 'native', method: 'READ', url: 'native://node-os/cpus', host: 'node-os', path: '/cpus', channel: 'deviceInfo', hostKind: 'local', blocked: true, status: null, bytes: 0, responseBytes: 0, headers: [], bodyPreview: '{"cores":16,"model":"Generic x64 Processor"}', error: '', note: 'blocked locally; CPU model replaced with "Generic x64 Processor" (core count kept)' },
       { id: 7, at: now - 3500, source: 'native', method: 'READ', url: 'native://claude-native/readWindowsProxySetting', host: 'claude-native', path: '/readWindowsProxySetting', channel: 'systemProxy', hostKind: 'local', blocked: true, status: null, bytes: 0, responseBytes: 0, headers: [], bodyPreview: '{"autoDetect":false,"pacAddress":false,"fixed":false}', error: '', note: 'blocked locally; returned "no proxy detected" (autoDetect=false, pacAddress=false, fixed=false) without reading the Windows proxy configuration' },
       { id: 1, at: now - 9000, source: 'fetch', method: 'POST', url: 'https://claude.ai/api/event_logging/v2/batch', host: 'claude.ai', path: '/api/event_logging/v2/batch', channel: 'eventLogging', hostKind: 'claude', blocked: true, status: 200, bytes: 412, responseBytes: 2, headers: [['authorization', 'Bearer •••'], ['content-type', 'application/json'], ['x-service-name', 'claude_desktop']], bodyPreview: '{"events":[{"event_type":"TelemetryEvent","event_data":{"event_name":"desktop_session_start","user_properties":{"user_id":"anonymous"}}}]}', error: '', note: 'blocked locally; no request was sent' },
@@ -90,7 +91,7 @@
     async invoke(id, method, ...args) {
       calls.push([id, method, ...args]);
       if (method === 'getState') return structuredClone(state);
-      if (method === 'blockAllNow') { state.settings = { enabled: true, observe: true, channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true }, timezone: state.settings.timezone || 'UTC' }; return structuredClone(state); }
+      if (method === 'blockAllNow') { state.settings = { enabled: true, observe: true, channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true, claudeCode: true }, timezone: state.settings.timezone || 'UTC' }; return structuredClone(state); }
       if (method === 'setEnabled') { state.settings.enabled = args[0] === true; return structuredClone(state); }
       if (method === 'setChannel') { state.settings.channels[args[0]] = args[1] === true; return structuredClone(state); }
       if (method === 'setObserve') { state.settings.observe = args[0] === true; return structuredClone(state); }

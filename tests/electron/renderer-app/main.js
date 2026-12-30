@@ -58,12 +58,13 @@ app.whenReady().then(async () => {
     })()`);
     check('renderer rendered without errors', initial.rendered && initial.errors.length === 0, JSON.stringify(initial.errors));
     check('page title', initial.title === '隐私守卫', initial.title);
-    check('12 switches all on', initial.switches === 12 && initial.checked.every((value) => value === 'true'), JSON.stringify(initial.checked));
-    check('extended channel rows rendered', ['自动更新检查 (Updater)', '连接器图标 (Google Favicons)', '听写 / 语音转写 (Dictation)', 'OTLP 事件导出', 'Windows 系统代理探测', '网页界面产品分析', '本机信息伪装', '伪装时区']
+    check('13 switches all on', initial.switches === 13 && initial.checked.every((value) => value === 'true'), JSON.stringify(initial.checked));
+    check('extended channel rows rendered', ['自动更新检查 (Updater)', '连接器图标 (Google Favicons)', '听写 / 语音转写 (Dictation)', 'OTLP 事件导出', 'Windows 系统代理探测', '网页界面产品分析', '本机信息伪装', 'Claude Code CLI 遥测', '伪装时区']
       .every((label) => initial.rowNames.includes(label)), JSON.stringify(initial.rowNames));
     check('global fetch hook chip present', initial.hookTitles.includes('global fetch: 已安装'), JSON.stringify(initial.hookTitles));
     check('node os hook chip present', initial.hookTitles.includes('node os: 已安装'), JSON.stringify(initial.hookTitles));
     check('timezone hook chip present', initial.hookTitles.includes('时区: 已安装'), JSON.stringify(initial.hookTitles));
+    check('claude code hook chip present', initial.hookTitles.includes('Claude Code: 已安装'), JSON.stringify(initial.hookTitles));
     const timezoneInitial = await run(`(() => {
       const select = document.querySelector('select[data-pg-focus="timezone"]');
       return select ? {
@@ -104,7 +105,7 @@ app.whenReady().then(async () => {
       return { value: after ? after.value : null, store: window.__state.settings.timezone };
     })()`);
     check('timezone selector can switch back', timezoneBack.store === 'UTC' && timezoneBack.value === 'UTC', JSON.stringify(timezoneBack));
-    check('log rows rendered', initial.rows === 8, initial.rows);
+    check('log rows rendered', initial.rows === 9, initial.rows);
     check('no stray null in rows', initial.nullText === false, initial.nullText);
     check('primary button present', initial.buttons.includes('一键永久拦截全部遥测'), JSON.stringify(initial.buttons));
     check('all-blocked status pill', initial.statusPill === '全部遥测通道已拦截', initial.statusPill);
@@ -176,6 +177,23 @@ app.whenReady().then(async () => {
       expandedDevice.found && expandedDevice.source && expandedDevice.url && expandedDevice.tag && expandedDevice.returned,
       JSON.stringify(expandedDevice));
 
+    const expandedCli = await run(`(() => {
+      const rows = [...document.querySelectorAll('.pg-log details')];
+      const target = rows.find((row) => row.textContent.includes('cli://claude-code/env'));
+      if (!target) return { found: false };
+      target.querySelector('summary').click();
+      const text = target.textContent;
+      return {
+        found: true,
+        source: text.includes('Claude Code spawn · 本机原生调用'),
+        tag: text.includes('已拦截 · Claude Code CLI'),
+        body: text.includes('DISABLE_AUTOUPDATER'),
+        note: text.includes('cli-spawn-host'),
+      };
+    })()`);
+    check('claude code row shows source, kind, channel tag and injected env',
+      expandedCli.found && expandedCli.source && expandedCli.tag && expandedCli.body && expandedCli.note, JSON.stringify(expandedCli));
+
     // RUM toggle off -> setChannel(rum,false), partial status.
     const toggled = await run(`(async () => {
       const switches = [...document.querySelectorAll('[role="switch"]')];
@@ -194,7 +212,7 @@ app.whenReady().then(async () => {
       toggled.calls.includes('setChannel:rum:false') && toggled.store === false,
       JSON.stringify(toggled.calls));
     check('rum toggle updates status to partial', toggled.status === '仅部分遥测通道被拦截', toggled.status);
-    check('rum switch is off while others stay on', JSON.stringify(toggled.switchStates) === JSON.stringify(['true', 'true', 'false', 'true', 'true', 'true', 'true', 'true', 'true', 'true', 'true', 'true']), JSON.stringify(toggled.switchStates));
+    check('rum switch is off while others stay on', JSON.stringify(toggled.switchStates) === JSON.stringify(['true', 'true', 'false', 'true', 'true', 'true', 'true', 'true', 'true', 'true', 'true', 'true', 'true']), JSON.stringify(toggled.switchStates));
 
     // One-click permanent block -> blockAllNow, all switches on, result message.
     const blocked = await run(`(async () => {
@@ -209,7 +227,7 @@ app.whenReady().then(async () => {
         status: [...document.querySelectorAll('.llcc-card span')].map((s) => s.textContent).find((t) => t.includes('全部遥测')) || '',
       };
     })()`);
-    const allChannels = { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true };
+    const allChannels = { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true, claudeCode: true };
     check('one-click block calls blockAllNow and saves all channels',
       blocked.calls.includes('blockAllNow') && blocked.store === JSON.stringify({ enabled: true, observe: true, channels: allChannels, timezone: 'UTC' }),
       blocked.calls.join(',') + ' / ' + blocked.store);
@@ -225,7 +243,7 @@ app.whenReady().then(async () => {
       await new Promise((r) => setTimeout(r, 50));
       return { rows: document.querySelectorAll('.pg-log details').length, value: document.querySelector('select[data-pg-focus="log-filter"]').value };
     })()`);
-    check('filter blocked shows 6 rows', filteredBlocked.rows === 6 && filteredBlocked.value === 'blocked', JSON.stringify(filteredBlocked));
+    check('filter blocked shows 7 rows', filteredBlocked.rows === 7 && filteredBlocked.value === 'blocked', JSON.stringify(filteredBlocked));
     const filteredAllowed = await run(`(async () => {
       const select = document.querySelector('select[data-pg-focus="log-filter"]');
       select.value = 'allowed';
@@ -267,7 +285,7 @@ app.whenReady().then(async () => {
       rows: document.querySelectorAll('.pg-log details').length,
     }))()`, true);
     check('english page renders', english.rendered && english.errors.length === 0 && english.title === 'Privacy Guard'
-      && english.buttons.includes('Block all telemetry permanently') && english.rows === 8, JSON.stringify(english));
+      && english.buttons.includes('Block all telemetry permanently') && english.rows === 9, JSON.stringify(english));
     winEn.destroy();
 
     finish(results.every((item) => item.ok) ? 0 : 1);

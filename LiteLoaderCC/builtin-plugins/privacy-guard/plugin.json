@@ -1,10 +1,11 @@
 {
   "id": "privacy-guard",
   "name": "Privacy Guard",
-  "version": "1.5.0",
-  "description": "Permanently blocks Claude Desktop telemetry and auxiliary outbound channels (Event Logging, Datadog RUM, crash reports, auto-update feed, Google favicons, dictation, OTLP export, Windows system proxy probe returning no proxy detected, web/UI product analytics, local device info spoofing for registry/os identifiers, device headers and selectable time zone spoofing across main process, renderer pages, workers and headers) and shows all traffic sent to Claude/Anthropic with one-click permanent blocking",
+  "version": "1.6.0",
+  "description": "Permanently blocks Claude Desktop telemetry and auxiliary outbound channels (Event Logging, Datadog RUM, crash reports, auto-update feed, Google favicons, dictation, OTLP export, Windows system proxy probe returning no proxy detected, web/UI product analytics, Claude Code CLI telemetry switches injected into every Claude Code process Claude Desktop spawns, local device info spoofing for registry/os identifiers, device headers and selectable time zone spoofing across main process, renderer pages, workers and headers) and shows all traffic sent to Claude/Anthropic with one-click permanent blocking",
   "author": "Lin-Silver",
   "icon": "icon.svg",
   "main": "main.cjs",
-  "renderer": "renderer.js"
+  "renderer": "renderer.js",
+  "repository": "Lin-Silver/PrvacyGuard_CC"
 }

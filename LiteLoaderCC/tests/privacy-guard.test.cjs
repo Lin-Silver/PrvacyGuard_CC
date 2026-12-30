@@ -57,7 +57,7 @@ test('defaults block every channel and observe', () => {
     enabled: true,
     observe: true,
     channels: {
-      eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true,
+      eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true, claudeCode: true,
     },
     timezone: 'UTC',
   });
@@ -85,12 +85,18 @@ test('defaults block every channel and observe', () => {
     observe: true,
     channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true },
   }), false, 'settings saved by 1.4.x are re-defaulted to add timezone');
+  assert.equal(logic.isInitialized({
+    enabled: true,
+    observe: true,
+    channels: { eventLogging: true, rum: true, crash: true, updater: true, favicons: true, dictation: true, otlp: true, systemProxy: true, analytics: true, deviceInfo: true },
+  }), false, 'settings saved by 1.5.x are re-defaulted to add claudeCode');
   const partial = logic.normalizeSettings({ enabled: false, channels: { rum: false, otlp: false, systemProxy: false } });
   assert.equal(partial.enabled, false);
   assert.equal(partial.channels.rum, false);
   assert.equal(partial.channels.otlp, false);
   assert.equal(partial.channels.systemProxy, false);
   assert.equal(partial.channels.deviceInfo, true);
+  assert.equal(partial.channels.claudeCode, true);
   assert.equal(partial.channels.eventLogging, true);
   assert.equal(partial.channels.updater, true);
   assert.equal(partial.observe, true);
@@ -1260,6 +1266,189 @@ test('env guard sets and restores telemetry environment switches', () => {
   assert.equal(env2.DISABLE_TELEMETRY, '1');
   guard2.apply(false);
   assert.equal(env2.DISABLE_TELEMETRY, '0');
+});
+
+test('env guard applies only the requested key set and restores the rest', () => {
+  const env = { KEEP: 'x', DISABLE_GROWTHBOOK: '0' };
+  const guard = hooks.createEnvGuard(env, [...hooks.ENV_KEYS, ...hooks.CLI_ENV_KEYS]);
+  guard.apply([...hooks.ENV_KEYS]);
+  assert.equal(env.DISABLE_TELEMETRY, '1');
+  assert.equal(env.DISABLE_GROWTHBOOK, '0');
+  assert.equal(guard.active, true);
+  guard.apply([...hooks.ENV_KEYS, ...hooks.CLI_ENV_KEYS]);
+  assert.equal(env.DISABLE_GROWTHBOOK, '1');
+  assert.equal(env.DO_NOT_TRACK, '1');
+  assert.equal(env.DISABLE_AUTOUPDATER, '1');
+  guard.apply([...hooks.CLI_ENV_KEYS]);
+  assert.equal(env.DISABLE_TELEMETRY, '1', 'shared key stays on');
+  assert.equal(env.DISABLE_AUTOUPDATER, '1');
+  guard.apply([]);
+  assert.equal(guard.active, false);
+  assert.equal(env.DISABLE_GROWTHBOOK, '0');
+  assert.equal('DISABLE_AUTOUPDATER' in env, false);
+  assert.equal(env.KEEP, 'x');
+  guard.apply(false);
+  assert.equal(env.DISABLE_GROWTHBOOK, '0');
+  assert.equal('DISABLE_AUTOUPDATER' in env, false);
+  assert.equal(env.KEEP, 'x');
+});
+
+test('claude code command detection and env switches', () => {
+  const win = process.platform === 'win32';
+  if (win) {
+    assert.equal(hooks.isClaudeCodeCommand('C:\\Users\\x\\AppData\\Local\\Claude-3p\\claude-code\\2.1.358\\hash\\claude.exe', [], 'C:\\Claude\\Claude.exe'), true);
+    assert.equal(hooks.isClaudeCodeCommand('claude.exe', [], 'C:\\Claude\\Claude.exe'), true);
+    assert.equal(hooks.isClaudeCodeCommand('C:\\x\\node.exe', ['claude.exe'], 'C:\\Claude\\Claude.exe'), false);
+    assert.equal(hooks.isClaudeCodeCommand('C:\\x\\disclaimer.exe', ['--', 'C:\\y\\claude.exe', '--version'], 'C:\\Claude\\Claude.exe'), true);
+    assert.equal(hooks.isClaudeCodeCommand('C:\\x\\disclaimer.exe', ['--', 'C:\\y\\node.exe'], 'C:\\Claude\\Claude.exe'), false);
+  } else {
+    assert.equal(hooks.isClaudeCodeCommand('/home/x/.local/bin/claude', [], '/usr/bin/node'), true);
+    assert.equal(hooks.isClaudeCodeCommand('/bin/sh', ['-c', 'claude'], '/usr/bin/node'), false);
+    assert.equal(hooks.isClaudeCodeCommand('/opt/disclaimer', ['--', '/home/x/claude', '--version'], '/usr/bin/node'), true);
+  }
+  assert.equal(hooks.isClaudeCodeCommand('C:\\Claude\\Claude.exe', [], 'C:\\Claude\\Claude.exe'), false, 'the desktop app itself is not Claude Code');
+  assert.equal(hooks.isClaudeCodeCommand('', [], ''), false);
+  assert.equal(hooks.isClaudeCodeCommand(null, [], ''), false);
+
+  const source = { PATH: '/bin', DISABLE_TELEMETRY: '0', disable_growthbook: 'false', ANTHROPIC_BASE_URL: 'http://127.0.0.1:18766' };
+  const env = hooks.claudeCodeEnv(source);
+  for (const key of hooks.CLI_ENV_KEYS) assert.equal(env[key], '1', key);
+  assert.equal(env.PATH, '/bin');
+  assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:18766');
+  assert.equal(source.DISABLE_TELEMETRY, '0', 'input env is not mutated');
+  if (process.platform === 'win32') assert.equal('disable_growthbook' in env, false, 'case variant is replaced');
+});
+
+function makeCliHarness(settingsOverrides) {
+  const rt = makeRuntime(settingsOverrides);
+  const calls = [];
+  // Like Node's spawn, options may be passed in place of the args array.
+  const normalize = (command, args, options) => (Array.isArray(args) ? { command, args, options } : { command, args: [], options: args });
+  const fakeSpawn = function spawn(command, args, options) { calls.push({ ...normalize(command, args, options), sync: false }); return { pid: 1 }; };
+  const fakeSpawnSync = function spawnSync(command, args, options) { calls.push({ ...normalize(command, args, options), sync: true }); return { status: 0 }; };
+  const fakeChildProcess = { spawn: fakeSpawn, spawnSync: fakeSpawnSync };
+  class FakePort {
+    postMessage(message) { this.sent.push(message); }
+  }
+  FakePort.prototype.sent = null;
+  function FakeChannel() {
+    this.port1 = new FakePort();
+    this.port1.sent = [];
+    this.port2 = new FakePort();
+  }
+  const fakeElectron = { MessageChannelMain: FakeChannel };
+  const installed = hooks.installClaudeCodeHook(rt.options, fakeElectron, fakeChildProcess, 'C:\\Claude\\Claude.exe');
+  return { rt, calls, fakeChildProcess, fakeElectron, FakeChannel, installed };
+}
+
+test('claude code hook injects telemetry-off env into main-process spawn', () => {
+  const { rt, calls, fakeChildProcess, installed } = makeCliHarness({});
+  assert.equal(installed, true);
+  assert.notEqual(fakeChildProcess.spawn.__privacyGuardClaudeCode, undefined);
+  const cli = 'C:\\Users\\x\\AppData\\Local\\Claude-3p\\claude-code\\2.1.358\\hash\\claude.exe';
+  const given = { PATH: 'C:\\Windows', DISABLE_TELEMETRY: '0', ANTHROPIC_BASE_URL: 'http://127.0.0.1:18766' };
+  const child = fakeChildProcess.spawn(cli, ['--output-format', 'stream-json'], { cwd: 'C:\\work', env: given, stdio: ['pipe', 'pipe', 'pipe'] });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.cwd, 'C:\\work');
+  for (const key of hooks.CLI_ENV_KEYS) assert.equal(calls[0].options.env[key], '1', key);
+  assert.equal(calls[0].options.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:18766');
+  assert.equal(calls[0].options.env.DISABLE_TELEMETRY, '1');
+  assert.equal(given.DISABLE_TELEMETRY, '0', 'caller env object is not mutated');
+  assert.equal(child.pid, 1);
+  assert.equal(rt.records.length, 1);
+  assert.equal(rt.records[0].source, 'cli');
+  assert.equal(rt.records[0].channel, 'claudeCode');
+  assert.equal(rt.records[0].blocked, true);
+  assert.equal(rt.records[0].hostKind, 'local');
+  assert.equal(rt.records[0].url, 'cli://claude-code/env');
+  assert.equal(rt.records[0].bodyPreview, JSON.stringify(Object.fromEntries(hooks.CLI_ENV_KEYS.map((key) => [key, '1']))));
+
+  // Another program is spawned untouched.
+  fakeChildProcess.spawn('C:\\x\\node.exe', ['script.js'], { env: given });
+  assert.equal(calls[1].options.env, given);
+  // Options as the second argument (no args array) work too.
+  fakeChildProcess.spawn(cli, { env: { PATH: 'C:\\Windows' } });
+  assert.equal(calls[2].options.env.DISABLE_AUTOUPDATER, '1');
+  assert.equal(calls[2].options.env.DISABLE_GROWTHBOOK, '1');
+  // spawnSync with the launcher form.
+  if (process.platform === 'win32') {
+    fakeChildProcess.spawnSync('C:\\x\\disclaimer.exe', ['--', cli, '--version'], { env: { PATH: 'C:\\Windows' } });
+    assert.equal(calls[3].sync, true);
+    assert.equal(calls[3].options.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
+    assert.equal(calls[3].options.env.DISABLE_AUTOUPDATER, '1');
+  }
+  // The desktop app itself is never treated as Claude Code.
+  fakeChildProcess.spawn('C:\\Claude\\Claude.exe', [], { env: given });
+  assert.equal(calls[calls.length - 1].options.env, given);
+  // The helper name check does not match unrelated programs.
+  fakeChildProcess.spawn('C:\\x\\notclaude.exe', [], { env: given });
+  assert.equal(calls[calls.length - 1].options.env, given);
+});
+
+test('claude code hook injects env into cli-spawn-host spawn messages', () => {
+  const { rt, fakeElectron, FakeChannel } = makeCliHarness({});
+  const channel = new fakeElectron.MessageChannelMain();
+  const cli = 'C:\\Users\\x\\AppData\\Local\\Claude-3p\\claude-code\\2.1.358\\hash\\claude.exe';
+  const message = { type: 'spawn', id: 7, command: cli, args: ['--verbose'], cwd: 'C:\\work', env: { PATH: 'C:\\Windows', DISABLE_GROWTHBOOK: '0' } };
+  channel.port1.postMessage(message, []);
+  assert.equal(channel.port1.sent.length, 1);
+  assert.equal(channel.port1.sent[0].type, 'spawn');
+  assert.equal(channel.port1.sent[0].id, 7);
+  assert.equal(channel.port1.sent[0].cwd, 'C:\\work');
+  assert.equal(channel.port1.sent[0].env.DISABLE_GROWTHBOOK, '1');
+  assert.equal(channel.port1.sent[0].env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1');
+  assert.equal(channel.port1.sent[0].env.DISABLE_FEEDBACK_COMMAND, '1');
+  assert.equal(message.env.DISABLE_GROWTHBOOK, '0', 'original message is not mutated');
+  assert.equal(rt.records.length, 1);
+  assert.equal(rt.records[0].note.includes('cli-spawn-host'), true);
+
+  // Other messages and other programs pass through untouched.
+  const ping = { type: 'ping', seq: 1 };
+  channel.port1.postMessage(ping);
+  assert.equal(channel.port1.sent[1], ping);
+  const other = { type: 'spawn', id: 8, command: 'C:\\x\\node.exe', args: [], env: { PATH: 'C:\\Windows' } };
+  channel.port1.postMessage(other);
+  assert.equal(channel.port1.sent[2], other);
+  assert.equal(rt.records.length, 1);
+
+  // Installing again does not double-wrap or record twice.
+  const before = FakeChannel.prototype.postMessage;
+  assert.equal(hooks.installClaudeCodeHook(rt.options, fakeElectron, { spawn() {}, spawnSync() {} }, 'C:\\Claude\\Claude.exe'), true);
+  assert.equal(FakeChannel.prototype.postMessage, before);
+  channel.port1.postMessage(message);
+  assert.equal(rt.records.length, 2, 'one record per spawn, not two');
+});
+
+test('claude code hook leaves spawns untouched when the channel is off', () => {
+  const { rt, calls, fakeChildProcess, fakeElectron, FakeChannel } = makeCliHarness({ channels: { claudeCode: false } });
+  const cli = 'C:\\Users\\x\\AppData\\Local\\Claude-3p\\claude-code\\2.1.358\\hash\\claude.exe';
+  const given = { PATH: 'C:\\Windows' };
+  fakeChildProcess.spawn(cli, [], { env: given });
+  assert.equal(calls[0].options.env, given);
+  const channel = new fakeElectron.MessageChannelMain();
+  const message = { type: 'spawn', id: 1, command: cli, args: [], env: given };
+  channel.port1.postMessage(message);
+  assert.equal(channel.port1.sent[0], message);
+  assert.equal(rt.records.length, 0);
+
+  rt.setSettings({ channels: { claudeCode: true } });
+  fakeChildProcess.spawn(cli, [], { env: given });
+  assert.equal(calls[1].options.env.DISABLE_TELEMETRY, '1');
+  assert.equal(rt.records.length, 1);
+  assert.equal(rt.records[0].method, 'SPAWN');
+  assert.equal(rt.records[0].blocked, true);
+
+  // Turning it off: the next spawn passes untouched and the log notes that
+  // already running Claude Code processes keep their environment until restarted.
+  rt.setSettings({ channels: { claudeCode: false } });
+  fakeChildProcess.spawn(cli, [], { env: given });
+  assert.equal(calls[2].options.env, given);
+  assert.equal(rt.records.length, 2);
+  assert.equal(rt.records[1].method, 'OFF');
+  assert.equal(rt.records[1].blocked, false);
+  assert.equal(rt.records[1].channel, 'claudeCode');
+  fakeChildProcess.spawn(cli, [], { env: given });
+  assert.equal(rt.records.length, 2);
 });
 
 

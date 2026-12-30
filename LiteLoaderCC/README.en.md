@@ -1,7 +1,7 @@
 <h1 align="center">LiteLoaderCC</h1>
 
 > **This directory is the LiteLoaderCC fork source snapshot bundled in the [PrvacyGuard_CC](https://github.com/Lin-Silver/PrvacyGuard_CC) repository.**
-> The built-in `privacy-guard` plugin (Privacy Guard 1.5.0) is built on the LiteLoaderCC plugin framework. This fork adds a portable data root, Patch Keeper auto-repair, plugin/loader hot updates and automatic updates on top of upstream; `builtin-plugins/anti-check` is vendored as plain files in this snapshot (no `git submodule update` needed). See the repository root [README.en.md](../README.en.md) for the plugin features and the comparison with the official Anti Check plugin.
+> The built-in `privacy-guard` plugin (Privacy Guard 1.6.0) is built on the LiteLoaderCC plugin framework. This fork adds a portable data root, Patch Keeper auto-repair, plugin/loader hot updates and automatic updates on top of upstream; `builtin-plugins/anti-check` is vendored as plain files in this snapshot (no `git submodule update` needed). See the repository root [README.en.md](../README.en.md) for the plugin features and the comparison with the official Anti Check plugin.
 
 <p align="center">
   <img src="docs/images/badge.jpg" alt="Claude, you've done nothing but evil! 😡" width="860">

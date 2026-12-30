@@ -10,6 +10,9 @@ const util = require('node:util');
 const electron = require('electron');
 const { app, net, session, crashReporter, BrowserWindow } = electron;
 const hooks = require('../../hooks.cjs');
+// Start from a clean environment even when the test is launched from a
+// Claude Desktop session that already exports the telemetry switches.
+for (const key of [...hooks.ENV_KEYS, ...hooks.CLI_ENV_KEYS]) delete process.env[key];
 
 const reportFile = path.join(__dirname, 'report.json');
 app.setPath('userData', path.join(__dirname, 'userdata'));
@@ -75,7 +78,7 @@ app.whenReady().then(async () => {
 
     check('defaults stored permanently',
       stored.enabled === true && stored.observe === true && stored.timezone === 'UTC'
-        && stored.channels && ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo']
+        && stored.channels && ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo', 'claudeCode']
           .every((channel) => stored.channels[channel] === true),
       JSON.stringify(stored));
     check('hooks netFetch', current.hooks.netFetch === true);
@@ -87,6 +90,7 @@ app.whenReady().then(async () => {
     check('hooks osInfo', current.hooks.osInfo === true);
     check('hooks timezone', current.hooks.timezone === true);
     check('hooks env', current.hooks.env === true);
+    check('hooks claudeCode', current.hooks.claudeCode === true, JSON.stringify(current.hooks));
     check('timezone defaults exposed',
       current.settings.timezone === 'UTC' && current.timezoneActive === true
         && Array.isArray(current.timezones) && current.timezones.includes('Asia/Tokyo') && current.timezones.includes('UTC'),
@@ -464,12 +468,82 @@ app.whenReady().then(async () => {
       }
     }
 
+    // Claude Code CLI: spawns from the main process and cli-spawn-host messages
+    // get the telemetry-off environment; host env switches follow the channel.
+    {
+      const childProcess = require('node:child_process');
+      const cli = path.join(osModule.homedir(), 'AppData', 'Local', 'Claude-3p', 'claude-code', '2.1.358', 'hash', 'claude.exe');
+      const before = state();
+      const recordedBefore = before.entries.length;
+      check('claude code switches set in host env by default',
+        process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC === '1' && process.env.DISABLE_TELEMETRY === '1'
+          && process.env.DO_NOT_TRACK === '1' && process.env.DISABLE_ERROR_REPORTING === '1'
+          && process.env.DISABLE_GROWTHBOOK === '1' && process.env.DISABLE_AUTOUPDATER === '1'
+          && process.env.CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY === '1' && process.env.DISABLE_FEEDBACK_COMMAND === '1',
+        JSON.stringify(hooks.CLI_ENV_KEYS.map((key) => [key, process.env[key]])));
+      const { MessageChannelMain } = electron;
+      const channel = new MessageChannelMain();
+      const message = { type: 'spawn', id: 99, command: cli, args: ['--version'], cwd: osModule.tmpdir(), env: { PATH: process.env.PATH || '', DISABLE_GROWTHBOOK: '0', ANTHROPIC_BASE_URL: 'http://127.0.0.1:18766' } };
+      const deliveredPromise = new Promise((resolve) => {
+        channel.port2.once('message', (event) => resolve(event.data));
+        channel.port2.start();
+      });
+      channel.port1.postMessage(message);
+      const delivered = await deliveredPromise;
+      channel.port1.close();
+      channel.port2.close();
+      check('cli-spawn-host spawn message gets telemetry-off env',
+        delivered && delivered.id === 99 && delivered.env.DISABLE_GROWTHBOOK === '1'
+          && hooks.CLI_ENV_KEYS.every((key) => delivered.env[key] === '1')
+          && delivered.env.ANTHROPIC_BASE_URL === 'http://127.0.0.1:18766'
+          && message.env.DISABLE_GROWTHBOOK === '0',
+        JSON.stringify(delivered && delivered.env));
+      const child = childProcess.spawn(cli, ['--version'], { env: { PATH: process.env.PATH || '', DISABLE_TELEMETRY: '0' }, windowsHide: true });
+      child.on('error', () => {});
+      await new Promise((resolve) => { child.once('exit', resolve); child.once('error', resolve); setTimeout(resolve, 1500); });
+      await tick();
+      current = state();
+      const cliEntries = current.entries.slice(recordedBefore).filter((item) => item.source === 'cli' && item.channel === 'claudeCode');
+      check('claude code spawns recorded', cliEntries.length >= 2
+        && cliEntries.every((item) => item.method === 'SPAWN' && item.blocked === true && item.hostKind === 'local' && item.url === 'cli://claude-code/env')
+        && cliEntries.some((item) => item.note.includes('cli-spawn-host'))
+        && cliEntries.some((item) => item.note.includes('child_process.spawn')),
+        JSON.stringify(cliEntries.map((item) => ({ note: item.note, body: item.bodyPreview }))));
+
+      // Off: host switches are restored, spawns pass untouched, and one OFF entry is logged.
+      const beforeOff = state().entries.length;
+      rpc.get('setChannel')('claudeCode', false);
+      const offChannel = new MessageChannelMain();
+      const offMessage = { type: 'spawn', id: 100, command: cli, args: [], env: { PATH: process.env.PATH || '' } };
+      const offDeliveredPromise = new Promise((resolve) => {
+        offChannel.port2.once('message', (event) => resolve(event.data));
+        offChannel.port2.start();
+      });
+      offChannel.port1.postMessage(offMessage);
+      const offDelivered = await offDeliveredPromise;
+      offChannel.port1.close();
+      offChannel.port2.close();
+      await tick();
+      current = state();
+      const offEntry = current.entries.slice(beforeOff).find((item) => item.source === 'cli' && item.method === 'OFF');
+      check('claudeCode off restores host env and leaves spawns untouched',
+        !('DISABLE_GROWTHBOOK' in process.env) && !('DISABLE_AUTOUPDATER' in process.env)
+          && process.env.DISABLE_TELEMETRY === '1' && process.env.DISABLE_ERROR_REPORTING === '1'
+          && offDelivered && offDelivered.env.DISABLE_GROWTHBOOK === undefined
+          && !!offEntry && offEntry.blocked === false && offEntry.channel === 'claudeCode',
+        JSON.stringify({ env: hooks.CLI_ENV_KEYS.map((key) => [key, process.env[key]]), delivered: offDelivered && offDelivered.env, offEntry: offEntry && offEntry.note }));
+      rpc.get('setChannel')('claudeCode', true);
+      current = state();
+      check('claudeCode back on reapplies host env', process.env.DISABLE_GROWTHBOOK === '1' && process.env.DISABLE_AUTOUPDATER === '1'
+        && current.settings.channels.claudeCode === true);
+    }
+
     // RPC save round trip and one-click permanent block.
     let next = rpc.get('setChannel')('rum', false);
     check('setChannel persists', stored.channels.rum === false && next.settings.channels.rum === false);
     next = rpc.get('blockAllNow')();
     check('blockAllNow restores all channels and keeps timezone', stored.enabled === true
-      && ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo'].every((channel) => stored.channels[channel] === true)
+      && ['eventLogging', 'rum', 'crash', 'updater', 'favicons', 'dictation', 'otlp', 'systemProxy', 'analytics', 'deviceInfo', 'claudeCode'].every((channel) => stored.channels[channel] === true)
       && next.settings.enabled === true && stored.timezone === 'America/New_York' && next.settings.timezone === 'America/New_York',
       JSON.stringify({ channels: stored.channels, timezone: stored.timezone }));
 

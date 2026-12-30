@@ -110,7 +110,7 @@
 
 在 3p 本地配置（`telemetry` 段）中设置 `disableEssential: true`、`disableNonessential: true`（可选 `disableNonessentialServices: true`），即可禁用上表对应的出站行为；本次审计**没有改动**任何 Claude 配置。
 
-也可以使用本仓库内置的 **Privacy Guard**（`privacy-guard`）插件：默认并永久拦截上表三条遥测通道（事件日志、Datadog RUM、崩溃/错误上报），在设置页展示发往 Claude / Anthropic 的请求、请求头与请求体预览，并提供「一键永久拦截全部遥测」按钮。详见 [TECHNICAL.md](../TECHNICAL.md)。
+也可以使用本仓库内置的 **Privacy Guard**（`privacy-guard`）插件：默认并永久拦截上表三条遥测通道（事件日志、Datadog RUM、崩溃/错误上报），在设置页展示发往 Claude / Anthropic 的请求、请求头与请求体预览，并提供「一键永久拦截全部遥测」按钮。详见 [TECHNICAL.md](TECHNICAL.md)。
 
 ## 十一、重启后复核与第二轮深度复查（2026-12-28 晚 / UTC 2026-12-29）
 
@@ -466,7 +466,7 @@
 - 真实 Claude Desktop 重启核对（`restart-verify-result.json`，`startedAt 2026-12-29 20:09:36` 本地 = 04:09:36 UTC；新进程 pid 9676，启动 20:10:03 本地 = 04:10:03 UTC）：
   - `plugin-host.log`：`plugin privacy-guard: ... version=1.5.0 ... loaded=true rpc=[getState, setEnabled, setChannel, setObserve, blockAllNow, setTimezone, clearLog]`，`loaded 3/3 plugin(s)`；`initialized: ... osInfo=true timezone=true env=true blocking=on tz=UTC`；`ready: ... channels=eventLogging,rum,crash,favicons,dictation,otlp,systemProxy,analytics,deviceInfo observe=on timezone=UTC hooks: ... osInfo=true timezone=true env=true`；`timezone CDP attach skipped` 为 0（主窗口受信任页面调试器覆盖已附加成功或未报错）；privacy-guard 无报错（仅既有的 anti-check `payload-error` 两行，与本插件无关）。
   - `plugin-host.json`：`{"enabled":true,"observe":true,"channels":{...,"updater":false,...,"deviceInfo":true},"timezone":"UTC"}`（保留 `updater:false`，新增 `timezone:"UTC"`）。
-  - 主进程时区实证：清理后新建的 `Claude-3p/logs/main.log` 首行时间戳为 `2026-12-30 04:10:03`（UTC），与本机真实时区（应与本地时间 20:10:03 前一天一致）不同，证明主进程 `TZ=UTC` / Intl 伪装在真实 Claude Desktop 中生效；`main.log` 当前 482 行，无 privacy-guard/timezone 错误，`proxy_setting: 'none'` 仍生效，无真实主机名命中。
+  - 主进程时区实证：清理后新建的 `Claude-3p/logs/main.log` 首行时间戳为 `2026-12-30 04:10:03`（UTC），与本机真实时区（UTC-8，应为 20:10:03 前一天）不同，证明主进程 `TZ=UTC` / Intl 伪装在真实 Claude Desktop 中生效；`main.log` 当前 482 行，无 privacy-guard/timezone 错误，`proxy_setting: 'none'` 仍生效，无真实主机名命中。
   - 缓存与缓存名核对：`Claude-3p` 的 Cache / Code Cache / GPUCache / Session Storage / sentry / logs 已被 Claude 重新创建为空的新缓存（新 `sentry/scope_v3.json` 不含真实主机名 / `DESKTOP-8H2K4Q1`，队列 `[]`）；`Claude-Data` 配置目录缓存保持已清理状态；`Claude-3p/claude_desktop_config.json` 的 `remoteToolsDeviceName` 已由 Claude 按伪装后的 `os.hostname()` 重新生成为 `desktop-8h2k4q1`（真实主机名不再出现），`Claude-Data` 中该键保持移除。
   - 启动拦截日志正常：注册表伪装（`readRegistryValues` #1–#3，`BuildLabEx`）、`os.cpus`（Generic x64 Processor）、`os.hostname`（DESKTOP-8H2K4Q1）、`readWindowsProxySetting`（no proxy detected）、event logging / RUM 拦截持续出现；3 个 session 均完成 preload 注册与渲染插件执行。
 - 残留与说明（如实记录）：诊断探针、`process.getSystemVersion()` / `os.release()` / 内存 / GPU / `os.userInfo()` / `homedir()` / 网卡列表按此前用户决定与功能需要保持真实；`anthropic-client-os-platform` 仍为 `win32`（与伪装后的 Windows 10 版本一致）；非受信任页面/未附加 CDP 的 Worker 继承启动时的 `TZ` 环境（插件启动时已设为伪装时区，故不是真实时区，但不会随 GUI 切换实时变化）；受信任 Claude 页面的 Worker 由 CDP `Emulation.setTimezoneOverride` 原生覆盖；子帧在 `frame-created` 阶段注入（页面脚本前），导航后由 `did-frame-navigate` / `did-frame-finish-load` 补注入，极端情况下子帧导航内联脚本可能先于补注入读取一次真实时区（随后立即修正；主框架不受影响）。GUI 中切换时区立即生效于主进程、主框架、子帧、受信任页面 Worker 与后续出站请求头；再次重启后保持所选时区。
@@ -478,10 +478,36 @@
 - 核对结果（`restart-verify-result.json`：`startedAt 2026-12-29 22:33:27`，新进程 pid 22268，启动 22:33:38；`done:true`）：
   - `plugin-host.log`：`initialized: ... timezone=true env=true blocking=on tz=America/Los_Angeles`；`plugin privacy-guard: ... version=1.5.0 ... rpc=[..., setTimezone, ...]`；`ready: ... observe=on timezone=America/Los_Angeles hooks: ... timezone=true`；`loaded 3/3 plugin(s)`；无 `timezone CDP attach skipped`、无 privacy-guard 报错。
   - `plugin-host.json`：`timezone:"America/Los_Angeles"`，`settingsCheck:true`。
-  - 主进程实证：清理前 `main.log` 以 UTC 记录（`2026-12-30 04:10:03 Starting app`），本次重启后的 `Starting app` 为 **`2026-12-29 22:33:38`**，与 UTC 06:33:38 相差 -8 小时（PST，UTC-8），与 Windows 真实时区一致，证明主进程时区伪装已切换到 Pacific；`main.log` 新段 420 行无错误。
+  - 主进程实证：清理前 `main.log` 以 UTC 记录（`2026-12-30 04:10:03 Starting app`），本次重启后的 `Starting app` 为 **`2026-12-29 22:33:38`**，与 UTC 06:33:38 相差 -8 小时（PST，UTC-8），与 Windows 真实时区（UTC-8）一致，证明主进程时区伪装已切换到 Pacific；`main.log` 新段 420 行无错误。
   - 子进程环境实证：重启后新启动的 shell/Node 进程继承 `TZ=America/Los_Angeles`（`Intl` 解析为 `America/Los_Angeles`、`getTimezoneOffset()=480`），说明 `process.env.TZ` 已正确传给 Claude Code 等子进程。
   - 请求头映射：`logic.deviceHeaderReplacement('anthropic-client-timezone', {timezone:'America/Los_Angeles'})` 返回 `America/Los_Angeles`；`isValidTimezone` 为 `true`，归一化保持该值。
-  - Windows 实际时区未修改：`Get-TimeZone` 仍为系统真实时区，系统本地时间未改动。
+  - Windows 实际时区未修改：`Get-TimeZone` 仍为系统真实时区（UTC-8），系统本地时间未改动。
   - 原有伪装继续生效：`readRegistryValues`（#1–#3，BuildLabEx）、`os.cpus`（Generic x64 Processor）、`os.hostname`（DESKTOP-8H2K4Q1）日志出现；新启动 `startup-perf` 记录 `proxy_setting: 'none'`；event logging / RUM 拦截持续；`remoteToolsDeviceName` 仍为 `desktop-8h2k4q1`，无真实主机名。
 - 备注：本次 `restart-verify` 的 `proxySpoofLog` 字段为 false 仅因采样窗口内未打印 `blocked native READ claude-native/readWindowsProxySetting` 日志行（`proxy_setting: 'none'` 已在 `main.log` 新段确认）；`osInfoHook`/`deviceInfoChannel` 字段因本次未重置为新字段读取而为旧值，实际以 `plugin-host.log` 中 `initialized`/`ready` 的 `osInfo=true`、`deviceInfo` 为准。
 - 当前状态：Claude Desktop 20.10192.0.0 运行中（pid 22268），Privacy Guard 1.5.0，伪装时区 `America/Los_Angeles`，下次启动/重启保持该值；如需切换其他时区，可在 Privacy Guard GUI「伪装时区」下拉直接选择并立即生效。
+
+### 11.19 Privacy Guard 1.6.0：Claude Code CLI 遥测拦截（2026-12-30，UTC 10:02 重启核对）
+
+- 用户要求：「Claude Code CLI 要不也一起拦截掉？」——把 Claude Desktop 启动的 Claude Code 进程也纳入 Privacy Guard。
+- 结论与方案：Claude Code 是独立的 Bun 可执行文件（`claude.exe`），有自己的网络栈，Electron 的 fetch/request/webRequest 钩子覆盖不到；Claude Code 只通过环境变量读取关闭开关（`docs/claude-code-risk-control.md` §0.1、§5.5）。因此新增第 11 个通道 `claudeCode`（默认开启）：在 Claude Desktop 启动 Claude Code 的两条路径上强制注入关闭遥测的环境变量，而不是做 MITM 代理（Network Inspector 的代理方案只能改写部分字段、需要自签证书并把 TLS 指纹变成桌面主进程；环境开关从源头关闭上报通道）。
+- 注入的 8 个开关（均为 `1`）：`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`、`DISABLE_TELEMETRY`、`DO_NOT_TRACK`、`DISABLE_ERROR_REPORTING`、`DISABLE_GROWTHBOOK`、`DISABLE_AUTOUPDATER`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND`。关闭：第一方事件日志（`api/event_logging/v2/batch`）、Datadog 事件与错误、用量指标（`api/claude_code/metrics`）、GrowthBook 功能开关（`/api/eval*`）、自动更新清单、会话分享、`/feedback`、bootstrap。
+- `logic.cjs`：`CHANNELS` 增加 `claudeCode`；`isInitialized` 要求该键存在，1.5.x 旧设置首次启动补 `claudeCode:true`（保留 `updater:false`、时区等原选择）。
+- `hooks.cjs`：新增 `CLI_ENV_KEYS`（8 个开关）、`isClaudeCodeCommand`（Windows `claude.exe` / 其他平台 `claude`，兼容 `disclaimer -- claude …` 启动器形式，排除 `process.execPath` 自身）、`claudeCodeEnv`（先去掉同名不同大小写的旧变量，再全部写 `1`，不修改调用方原对象）、`installClaudeCodeHook`（包装 `child_process.spawn` / `child_process.spawnSync`，以及 `MessageChannelMain` 端口原型的 `postMessage`——桌面端 `cli-spawn-host` 通过 `{type:"spawn", command, args, cwd, env}` 消息把启动参数发给辅助进程，钩子只改写这类消息的 `env`，其他消息和其他程序原样放行）；每次改写记录一条 `source: cli`、`method: SPAWN`、`url: cli://claude-code/env`、`channel: claudeCode` 的日志，内容为 8 个开关值；通道由开变关时记录一条 `method: OFF`、`blocked:false` 的日志并说明已运行的 Claude Code 需重启才恢复。`createEnvGuard(env, keys)` 改为按开关集合增量应用/恢复：`eventLogging` 管 `ENV_KEYS`（宿主进程环境原有 3 个），`claudeCode` 管 `CLI_ENV_KEYS`。
+- `main.cjs`：`hookStatus.claudeCode`，安装钩子并在 `ready` 重试；`envGuard = createEnvGuard(process.env, [...ENV_KEYS, ...CLI_ENV_KEYS])`，`applyEnv()` 按 `enabled && channels.eventLogging` 与 `enabled && channels.claudeCode` 分别应用；`initialized` / `ready` 日志增加 `claudeCode=`。
+- `renderer.js`：三语新增第 11 行「Claude Code CLI 遥测 / Claude Code CLI telemetry / Claude Code CLI 遙測」开关与说明、`Claude Code` 钩子徽标、概览卡片、日志筛选与来源标签 `Claude Code spawn`、页脚范围说明；`plugin.json` 升至 `1.6.0`；插件 README 与根 README（中英）同步。
+- 不改的部分：模型请求本身及其携带的 `metadata.user_id`（`device_id`/`account_uuid`/`session_id`）、工作目录、git 状态、账号邮箱等 Claude Code 无法关闭；终端里直接运行的 `claude` 不是 Claude Desktop 的子进程，不在本通道范围。
+
+**验证**：
+
+- 单元测试 `tests/privacy-guard.test.cjs`：38/38 通过（新增 5 项：默认设置含 `claudeCode` 与 1.5.x 迁移；`createEnvGuard` 按集合应用/恢复；命令识别（`claude.exe`、启动器形式、排除桌面主程序自身、大小写变体）与 `claudeCodeEnv`；主进程 `spawn`/`spawnSync` 注入与日志；`cli-spawn-host` 消息注入、其他消息/程序放行、重复安装不重复包装；通道关闭时不改写并记录 `OFF`）。
+- 真实 Electron 41.2.1 集成测试 `lab/privacy-guard-electron-test/main.js`：63/63 通过（新增 6 项：默认宿主环境 8 个开关齐全；真实 `MessageChannelMain` 传递的 spawn 消息 `env` 被改写且原消息不变；真实 `child_process.spawn` 调用被记录；关闭通道后宿主环境恢复、消息不改写、记录 `OFF`；重新开启恢复）。
+- 渲染测试 `renderer-app/main.js`：32/32 通过（13 个开关、`Claude Code` 钩子徽标、日志行展开显示 `Claude Code spawn · 本机原生调用`、`已拦截 · Claude Code CLI` 与注入内容、筛选计数 7/2、英文页 9 行）。
+- 安装器重建：`lab/build/LiteLoaderCC-Installer/liteloadercc-installer.exe`，10,721,792 字节，SHA-256 `18b6363ee24ce909f652fcf0eb76bf35af46125f61362b73910630920d6525c0`（旧 1.5.0 版备份为 `liteloadercc-installer.1.5.0.bak.exe`）；内嵌 `"version": "1.6.0"`（1）、`CLI_ENV_KEYS`（9）、`claudeCode`（45）、`Claude Code spawn`（6）、`cli://claude-code/env`（3）。便携目录 `lab/build/LiteLoaderCC-Installer/LiteLoaderCC/plugins/privacy-guard/` 9 个文件与仓库逐字节一致。
+- 真实 Claude Desktop 重启核对（`restart-verify-result.json`，`startedAt 2026-12-30 02:02:24` 本地 = 10:02:24 UTC；新进程 pid 25556，启动 02:02:41 本地）：
+  - `plugin-host.log`：`initialized: ... timezone=true env=true claudeCode=true blocking=on tz=America/Los_Angeles`；`plugin privacy-guard: ... version=1.6.0 ... rpc=[getState, setEnabled, setChannel, setObserve, blockAllNow, setTimezone, clearLog]`；`ready: blocking=on channels=eventLogging,rum,crash,favicons,dictation,otlp,systemProxy,analytics,deviceInfo,claudeCode observe=on timezone=America/Los_Angeles hooks: ... osInfo=true timezone=true env=true claudeCode=true`；`loaded 3/3 plugin(s)`。
+  - `plugin-host.json`：`{"enabled":true,"observe":true,"channels":{...,"updater":false,...,"claudeCode":true},"timezone":"America/Los_Angeles"}`（旧设置补 `claudeCode:true`，保留 `updater:false` 与所选时区；`settingsCheck:true`）。
+  - 新启动的 Claude Code 进程（pid 23184 / 22896 / 11444，启动时间 02:03:01 / 02:03:03 / 02:03:05）对应 `plugin-host.log` 中 `blocked cli SPAWN claude-code/env [claudeCode] (#1–#3)`（10:03:01 / 10:03:03 / 10:03:05 UTC）。
+  - 重启后新开的 Claude Code 会话环境实证（本会话进程）：`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`、`DISABLE_TELEMETRY=1`、`DO_NOT_TRACK=1`、`DISABLE_ERROR_REPORTING=1`、`DISABLE_GROWTHBOOK=1`、`DISABLE_AUTOUPDATER=1`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`、`DISABLE_FEEDBACK_COMMAND=1`（其中 `DO_NOT_TRACK`、`DISABLE_GROWTHBOOK`、`DISABLE_AUTOUPDATER`、`CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`、`DISABLE_FEEDBACK_COMMAND` 为此前 1.5.0 未注入的开关）。
+  - 原有拦截继续生效：`readRegistryValues`（#1–#3）、`os.cpus`、`os.hostname`、`readWindowsProxySetting`、event logging / RUM 拦截日志照常出现；`main.log` 新段 `Starting app` 为 `2026-12-30 02:02:41`（PST，伪装时区），`[startup-perf]` 记录 `proxy_setting: 'none'`；`cli-diagnostics.jsonl` 最近 300 KB 中无 `event_logging` / `datadoghq` / `growthbook` / `api/claude_code/metrics` / `api/eval` / `bootstrap` / `trusted_devices` / `oauth/usage` 等命中（重启后 506 条诊断事件均为本地 git/设置/输入解析类）。
+  - 备注：`restart-verify-result.json` 的 `mainLogErrors` 两条 updater 错误（2026-12-29 23:33 / 23:34）是 `main.log` 历史行（脚本按行号切片的既有行为），不是本次重启产生的；首次重启核对时脚本用 `ReadAllLines` 读取被 Claude 占用的日志失败而误报 `version: 1.0.0`，已改为 `FileShare.ReadWrite` 读取并改用 `[regex]::Match` 取值后重跑，本次结果为 `version: 1.6.0`、`claudeCodeHook: true`。
+- 当前状态：Claude Desktop 20.10192.0.0 运行中（pid 25556），Privacy Guard 1.6.0，11 个通道全部开启（`updater:false` 为用户既有选择），伪装时区 `America/Los_Angeles`。

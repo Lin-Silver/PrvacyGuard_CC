@@ -18,6 +18,7 @@
 const { EventEmitter } = require('node:events');
 const { Writable } = require('node:stream');
 const crypto = require('node:crypto');
+const path = require('node:path');
 const logic = require('./logic.cjs');
 
 const MAX_CAPTURE_BYTES = 256 * 1024;
@@ -26,6 +27,19 @@ const ENV_KEYS = [
   'DISABLE_TELEMETRY',
   'DISABLE_ERROR_REPORTING',
 ];
+// Switches Claude Code reads only as environment variables. The first group is
+// on for any non-empty value (even "0"); the others need 1/true/yes/on.
+const CLI_ENV_KEYS = [
+  'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
+  'DISABLE_TELEMETRY',
+  'DO_NOT_TRACK',
+  'DISABLE_ERROR_REPORTING',
+  'DISABLE_GROWTHBOOK',
+  'DISABLE_AUTOUPDATER',
+  'CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY',
+  'DISABLE_FEEDBACK_COMMAND',
+];
+const CLAUDE_CODE_PROGRAM = process.platform === 'win32' ? /(?:^|[\\/])claude\.exe$/i : /(?:^|\/)claude$/;
 const STATIC_RESOURCE_TYPES = new Set(['stylesheet', 'script', 'image', 'font', 'media', 'object', 'cspReport']);
 
 function errorText(err) {
@@ -1593,34 +1607,220 @@ function ensureWebRequestPatched(electron, options, sessionArg) {
   return ok;
 }
 
+// ------------------------------------------------------------- Claude Code CLI
+
+/** Claude Code, also when Claude starts it through its own launcher: launcher … -- claude … */
+function isClaudeCodeCommand(command, args, execPath) {
+  let program = command;
+  if (Array.isArray(args) && typeof command === 'string' && /(?:^|[\\/])disclaimer(?:\.exe)?$/i.test(command)) {
+    const separator = args.indexOf('--');
+    if (separator >= 0) program = args[separator + 1];
+  }
+  if (typeof program !== 'string' || !CLAUDE_CODE_PROGRAM.test(program)) return false;
+  if (typeof execPath === 'string' && execPath) {
+    try {
+      const a = path.resolve(program);
+      const b = path.resolve(execPath);
+      if (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b) return false;
+    } catch { /* treat as another program */ }
+  }
+  return true;
+}
+
+// The spawn environment with every Claude Code telemetry switch set to "1".
+// Earlier spellings of the same variable are dropped first (Windows names are
+// case-insensitive).
+function claudeCodeEnv(env) {
+  const lower = new Set(CLI_ENV_KEYS.map((key) => key.toLowerCase()));
+  const out = {};
+  for (const [name, value] of Object.entries(env && typeof env === 'object' ? env : {})) {
+    if (value === undefined) continue;
+    if (process.platform === 'win32' ? lower.has(name.toLowerCase()) : CLI_ENV_KEYS.includes(name)) continue;
+    out[name] = value;
+  }
+  for (const key of CLI_ENV_KEYS) out[key] = '1';
+  return out;
+}
+
+// Claude Desktop starts Claude Code in two ways: from the main process with
+// child_process.spawn, and through its cli-spawn-host helper, which is sent the
+// spawn (command, args, env) as a message over a MessageChannelMain port. Both
+// carry the full environment in the call, so the switches are added there.
+function installClaudeCodeHook(options, electronArg, childProcessArg, execPathArg) {
+  let electron = electronArg;
+  if (electron === undefined) { try { electron = require('electron'); } catch { electron = null; } }
+  let childProcess = childProcessArg;
+  if (childProcess === undefined) { try { childProcess = require('node:child_process'); } catch { childProcess = null; } }
+  const execPath = typeof execPathArg === 'string' && execPathArg ? execPathArg : process.execPath;
+  let patched = false;
+  let wasBlocked = null;
+
+  function injectEnv(env, via, command, args) {
+    let blocked = false;
+    try { blocked = options.isBlocked('claudeCode') === true; } catch { blocked = true; }
+    // Turning the channel off is recorded once; each spawn while it is on is
+    // recorded as before.
+    if (!blocked && wasBlocked === true) {
+      try {
+        options.record({
+          source: 'cli',
+          method: 'OFF',
+          url: 'cli://claude-code/env',
+          host: 'claude-code',
+          path: '/env',
+          channel: 'claudeCode',
+          hostKind: 'local',
+          blocked: false,
+          status: null,
+          bytes: 0,
+          responseBytes: 0,
+          headers: [],
+          bodyPreview: '',
+          error: '',
+          note: 'Claude Code telemetry channel turned off; already running Claude Code processes keep their environment until restarted',
+        });
+      } catch { /* logging only */ }
+    }
+    wasBlocked = blocked;
+    if (!blocked) return null;
+    try {
+      options.record({
+        source: 'cli',
+        method: 'SPAWN',
+        url: 'cli://claude-code/env',
+        host: 'claude-code',
+        path: '/env',
+        channel: 'claudeCode',
+        hostKind: 'local',
+        blocked: true,
+        status: null,
+        bytes: 0,
+        responseBytes: 0,
+        headers: [],
+        bodyPreview: JSON.stringify(Object.fromEntries(CLI_ENV_KEYS.map((key) => [key, '1']))),
+        error: '',
+        note: 'blocked locally; injected telemetry-off environment for Claude Code (' + via + '): ' + CLI_ENV_KEYS.join(', '),
+      });
+    } catch { /* logging only */ }
+    return claudeCodeEnv(env);
+  }
+
+  if (childProcess && typeof childProcess.spawn === 'function') {
+    const current = childProcess.spawn;
+    if (current.__privacyGuardClaudeCode) {
+      patched = true;
+    } else {
+      const wrapped = function privacyGuardClaudeCodeSpawn(command, args, spawnOptions) {
+        const rest = Array.prototype.slice.call(arguments, 3);
+        const hasArgs = Array.isArray(args);
+        const list = hasArgs ? args : [];
+        const given = hasArgs ? spawnOptions : args;
+        if (isClaudeCodeCommand(command, list, execPath)) {
+          const opts = given && typeof given === 'object' ? given : {};
+          const env = injectEnv(opts.env || process.env, 'child_process.spawn', command, list);
+          if (env) {
+            const next = { ...opts, env };
+            return Reflect.apply(current, this, hasArgs ? [command, list, next, ...rest] : [command, next, ...rest]);
+          }
+        }
+        return Reflect.apply(current, this, arguments);
+      };
+      wrapped.__privacyGuardClaudeCode = true;
+      if (replaceMethod(childProcess, 'spawn', wrapped)) patched = true;
+    }
+  }
+
+  if (childProcess && typeof childProcess.spawnSync === 'function') {
+    const current = childProcess.spawnSync;
+    if (current.__privacyGuardClaudeCode) {
+      patched = true;
+    } else {
+      const wrapped = function privacyGuardClaudeCodeSpawnSync(command, args, syncOptions) {
+        const rest = Array.prototype.slice.call(arguments, 3);
+        const hasArgs = Array.isArray(args);
+        const list = hasArgs ? args : [];
+        const given = hasArgs ? syncOptions : args;
+        if (isClaudeCodeCommand(command, list, execPath)) {
+          const opts = given && typeof given === 'object' ? given : {};
+          const env = injectEnv(opts.env || process.env, 'child_process.spawnSync', command, list);
+          if (env) {
+            const next = { ...opts, env };
+            return Reflect.apply(current, this, hasArgs ? [command, list, next, ...rest] : [command, next, ...rest]);
+          }
+        }
+        return Reflect.apply(current, this, arguments);
+      };
+      wrapped.__privacyGuardClaudeCode = true;
+      if (replaceMethod(childProcess, 'spawnSync', wrapped)) patched = true;
+    }
+  }
+
+  const Channel = electron && electron.MessageChannelMain;
+  if (typeof Channel === 'function') {
+    let portProto = null;
+    try {
+      const channel = new Channel();
+      portProto = Object.getPrototypeOf(channel.port1);
+      try { channel.port1.close(); } catch { /* optional */ }
+      try { channel.port2.close(); } catch { /* optional */ }
+    } catch { portProto = null; }
+    if (portProto && typeof portProto.postMessage === 'function') {
+      const current = portProto.postMessage;
+      if (current.__privacyGuardClaudeCode) {
+        patched = true;
+      } else {
+        const wrapped = function privacyGuardClaudeCodePostMessage(message, ...rest) {
+          try {
+            if (message && typeof message === 'object' && message.type === 'spawn'
+              && message.env && typeof message.env === 'object'
+              && isClaudeCodeCommand(message.command, message.args, execPath)) {
+              const env = injectEnv(message.env, 'cli-spawn-host', message.command, message.args);
+              if (env) return Reflect.apply(current, this, [{ ...message, env }, ...rest]);
+            }
+          } catch { /* never break port messages */ }
+          return Reflect.apply(current, this, [message, ...rest]);
+        };
+        wrapped.__privacyGuardClaudeCode = true;
+        if (replaceMethod(portProto, 'postMessage', wrapped)) patched = true;
+      }
+    }
+  }
+  return patched;
+}
+
 // ------------------------------------------------------------------- env
 
-function createEnvGuard(env) {
+function createEnvGuard(env, keys) {
+  const managed = Array.isArray(keys) && keys.length ? keys : ENV_KEYS;
   const saved = new Map();
-  let active = false;
+  const applied = new Set();
   return {
     apply(on) {
-      const want = on === true;
-      if (want === active) return true;
-      for (const key of ENV_KEYS) {
-        if (want) {
-          if (!saved.has(key)) saved.set(key, Object.prototype.hasOwnProperty.call(env, key) ? env[key] : null);
-          env[key] = '1';
-        } else if (saved.has(key)) {
-          const previous = saved.get(key);
-          if (previous === null) delete env[key];
-          else env[key] = previous;
-        }
+      const want = Array.isArray(on)
+        ? new Set(on.filter((key) => managed.includes(key)))
+        : (on === true ? new Set(managed) : new Set());
+      for (const key of [...applied]) {
+        if (want.has(key)) continue;
+        const previous = saved.get(key);
+        if (previous === null) delete env[key];
+        else if (previous !== undefined) env[key] = previous;
+        applied.delete(key);
       }
-      active = want;
+      for (const key of want) {
+        if (applied.has(key)) continue;
+        if (!saved.has(key)) saved.set(key, Object.prototype.hasOwnProperty.call(env, key) ? env[key] : null);
+        env[key] = '1';
+        applied.add(key);
+      }
       return true;
     },
-    get active() { return active; },
+    get active() { return applied.size > 0; },
   };
 }
 
 module.exports = {
   ENV_KEYS,
+  CLI_ENV_KEYS,
   installFetchHook,
   installGlobalFetchHook,
   installRequestHook,
@@ -1629,12 +1829,15 @@ module.exports = {
   installOsInfoHook,
   installTimezoneHook,
   installCrashReporterHook,
+  installClaudeCodeHook,
   ensureWebRequestPatched,
   patchWebRequestTarget,
   createEnvGuard,
   describeFetchArgs,
   describeRequestArgs,
   deriveDeviceIdentity,
+  isClaudeCodeCommand,
+  claudeCodeEnv,
   wrapNativeProxyAddon,
   wrapNativeRegistryAddon,
 };

@@ -18,6 +18,7 @@ Claude/Anthropic hosts and those channels, with one-click permanent blocking.
 | Windows system proxy probe | `claude-native` addon `readWindowsProxySetting` (WinHTTP/WinINet proxy detection returning `{autoDetect, pacAddress, fixed}`; reported as `proxy_setting` in the `desktop_app_startup_perf` event). Blocked calls resolve to `{autoDetect:false, pacAddress:false, fixed:false}` so the event records `proxy_setting: "none"` (no proxy detected) | `channels.systemProxy` |
 | Web/UI product analytics | `/api/mojito/v1`, `/api/organizations/*/experiences/track`, `/api/frame/track`, `/api/frame/telemetry`, `/claudeai-rpc/*ClientMetricsService/ReportMetrics` (site loads, captcha outcomes), `/v1/desktop/diagnostic_counts` | `channels.analytics` |
 | Local device info spoofing | `claude-native` addon `readRegistryValues` for `MachineGuid` and `SOFTWARE\Microsoft\Windows NT\CurrentVersion` (`BuildLabEx`, `UBR`, `EditionID`, `CurrentBuild`, `DisplayVersion`, `ProductName`, `InstallationType`), `os.cpus()` CPU model and `os.hostname()`, the selectable spoofed time zone (main process, renderer frames/workers, `anthropic-client-timezone`), the identifying Anthropic request headers and updater query fields | `channels.deviceInfo` |
+| Claude Code CLI telemetry | Every Claude Code process Claude Desktop starts (main-process `child_process.spawn`/`spawnSync` and `cli-spawn-host` spawn messages) gets the telemetry-off environment, and the host process environment carries the same switches; see [Claude Code CLI](#claude-code-cli) | `channels.claudeCode` |
 
 Hooks: `electron.net.fetch`, `globalThis.fetch` (Node/undici fetch in the
 main process), `electron.net.request`,
@@ -27,7 +28,9 @@ the `claude-native` native addon exports (`readWindowsProxySetting` /
 `read_registry_values`, wrapped on cached exports and on `Module._load`),
 the `node:os` module (`os.cpus`, `os.hostname`), `session.webRequest`
 dispatchers registered eagerly on every session (composed with Claude's own
-listeners) and telemetry environment switches for child processes.
+listeners), telemetry environment switches for child processes, and
+`child_process.spawn` / `child_process.spawnSync` plus the
+`MessageChannelMain` port `postMessage` for Claude Code spawns.
 
 OTLP export also covers collector-style paths `/v1/logs`, `/v1/traces` and
 `/v1/metrics` on any host, so an organization-managed custom `otlpEndpoint`
@@ -52,6 +55,47 @@ settings page details. Chromium's own proxy resolution (routing, preconnect
 timing) and the proxy settings passed to Claude Code child processes
 (`HTTPS_PROXY` etc.) are not changed, otherwise networking and the local
 gateway would break.
+
+### Claude Code CLI
+
+Claude Code is a separate executable (Bun standalone) with its own network
+stack, so the Electron network hooks above cannot see it. While
+`channels.claudeCode` is on (default), the plugin instead turns its telemetry
+off through the environment switches Claude Code reads:
+
+| Switch | Turns off |
+| --- | --- |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | All non-essential traffic: first-party event logging, Datadog events, metrics, GrowthBook, error reporting, session sharing, `/feedback`, bootstrap, auto-update |
+| `DISABLE_TELEMETRY=1`, `DO_NOT_TRACK=1` | First-party events, Datadog events, metrics, GrowthBook |
+| `DISABLE_ERROR_REPORTING=1` | Datadog error reports |
+| `DISABLE_GROWTHBOOK=1` | GrowthBook feature-flag evaluation |
+| `DISABLE_AUTOUPDATER=1` | Claude Code's own auto-update checks |
+| `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1`, `DISABLE_FEEDBACK_COMMAND=1` | Feedback survey and `/feedback` command |
+
+How it is applied:
+
+- `child_process.spawn` and `child_process.spawnSync` are wrapped; a spawn
+  whose program is `claude.exe` (or `claude` on macOS/Linux) gets a copy of its
+  `env` with every switch set to `1`, dropping earlier spellings of the same
+  name (Windows names are case-insensitive). Other programs, and the Claude
+  Desktop app itself (`process.execPath`), pass through untouched.
+- Claude Desktop also starts Claude Code through its `cli-spawn-host` utility
+  process: the spawn `{type: "spawn", command, args, cwd, env}` is sent over a
+  `MessageChannelMain` port. The port prototype's `postMessage` is wrapped and
+  rewrites `message.env` the same way; the original message object is not
+  mutated.
+- The host process environment (`process.env`) carries the same switches while
+  the channel is on, so utility processes and other children inherit them.
+- Each patched spawn is recorded in the log as source `Claude Code spawn`
+  (`cli://claude-code/env`, channel `Claude Code CLI`, blocked) with the
+  injected switch values as the body preview. Turning the channel off restores
+  the host environment and logs one `OFF` entry noting that Claude Code
+  processes already running keep their environment until restarted.
+
+What it does not change: the model requests themselves and the data they carry
+(`metadata.user_id` with `device_id`/`account_uuid`/`session_id`, working
+directory, git status, account email), which Claude Code cannot turn off, and
+Claude Code started directly from a terminal (not a child of Claude Desktop).
 
 The proxy fields Claude sends are coarse: `proxy_setting` is only the mode
 (`none` / `fixed` / `auto_detect` / `pac_address` / combinations; `none` means
@@ -161,8 +205,9 @@ Settings are stored by the plugin host in `plugins/plugin-host.json` under the
 are "block everything + record", so a fresh install is protected before the
 user clicks anything. Settings saved by earlier versions (1.0.0 three channels,
 1.1.0 seven channels, 1.2.0 eight channels, 1.3.x nine channels, 1.4.x
-without a time zone) are re-defaulted in place on the next start: missing
-channel switches default to on and a missing time zone defaults to `UTC`.
+without a time zone, 1.5.x without `claudeCode`) are re-defaulted in place on
+the next start: missing channel switches default to on and a missing time zone
+defaults to `UTC`.
 The primary
 button **Block all telemetry permanently** sets `enabled: true` and every
 channel to `true` and saves the file again. The plugin never needs to edit
@@ -178,7 +223,8 @@ cannot silently turn the block off.
   "channels": {
     "eventLogging": true, "rum": true, "crash": true,
     "updater": true, "favicons": true, "dictation": true, "otlp": true,
-    "systemProxy": true, "analytics": true, "deviceInfo": true
+    "systemProxy": true, "analytics": true, "deviceInfo": true,
+    "claudeCode": true
   },
   "timezone": "UTC"
 }
@@ -195,7 +241,7 @@ cannot silently turn the block off.
 
 - `main.cjs`: plugin entry, settings, RPC, in-memory log ring buffer.
 - `logic.cjs`: URL classification, settings normalization, filter/header helpers.
-- `hooks.cjs`: Electron network (fetch / request / WebSocket) / claude-native addon / node:os / crashReporter / webRequest / env / main-process timezone hooks.
+- `hooks.cjs`: Electron network (fetch / request / WebSocket) / claude-native addon / node:os / crashReporter / webRequest / env / Claude Code spawn / main-process timezone hooks.
 - `timezone-mainworld.js`: self-contained `Date` / `Intl` time zone override injected into renderer main worlds.
 - `timezone-preload.cjs`: main-frame preload that injects `timezone-mainworld.js` before page scripts and listens for live zone updates.
 - `renderer.js`: settings page UI (en, zh-CN, zh-TW).

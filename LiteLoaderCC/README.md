@@ -1,7 +1,7 @@
 <h1 align="center">LiteLoaderCC</h1>
 
 > **本目录是 [PrvacyGuard_CC](https://github.com/Lin-Silver/PrvacyGuard_CC) 仓库中的 LiteLoaderCC 分支源码快照。**
-> 内置插件 `privacy-guard`（Privacy Guard 1.5.0）基于 LiteLoaderCC 插件框架构建；本分支在原版基础上加入了便携数据根、Patch Keeper 自动修复、插件/加载器热更新与自动更新等改动；`builtin-plugins/anti-check` 在本快照中以普通文件形式内置（无需 `git submodule update`）。插件功能及与官方 Anti Check 的对比见仓库根目录 [README.md](../README.md)。
+> 内置插件 `privacy-guard`（Privacy Guard 1.6.0）基于 LiteLoaderCC 插件框架构建；本分支在原版基础上加入了便携数据根、Patch Keeper 自动修复、插件/加载器热更新与自动更新等改动；`builtin-plugins/anti-check` 在本快照中以普通文件形式内置（无需 `git submodule update`）。插件功能及与官方 Anti Check 的对比见仓库根目录 [README.md](../README.md)。
 
 <p align="center">
   <img src="docs/images/badge.jpg" alt="Claude你坏事做尽！😡" width="860">
