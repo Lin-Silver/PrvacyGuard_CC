@@ -1,0 +1,10 @@
+# Local test output and dependencies
+node_modules/
+tests/electron/userdata/
+tests/electron/renderer-app/userdata/
+tests/electron/report.json
+tests/electron/renderer-report.json
+tests/electron/renderer.png
+*.log
+.DS_Store
+Thumbs.db

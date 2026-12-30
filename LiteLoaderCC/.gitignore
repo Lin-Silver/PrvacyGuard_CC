@@ -1,0 +1,31 @@
+node_modules/
+dev-host/
+.DS_Store
+*.log
+
+# lab: only small text artifacts, the umber-finch analysis and the portable installer zip are tracked
+lab/*
+!lab/README.md
+!lab/README.en.md
+!lab/reports/
+!lab/exp/
+lab/exp/*
+!lab/exp/umber-finch/
+# Local-only 20.3155.1 capture material (grant, raw responses, decrypted payload/report/traces).
+lab/exp/umber-finch/grant.txt
+lab/exp/umber-finch/device_check_response.json
+lab/exp/umber-finch/grant-meta.json
+lab/exp/umber-finch/captured_n.b64
+lab/exp/umber-finch/captured_n.bin
+lab/exp/umber-finch/grant-on-old-test/
+lab/exp/umber-finch/new-20.3155.1/
+!lab/logs/
+!lab/logs/*.log
+!lab/tools/
+!lab/dist/
+lab/dist/*
+!lab/dist/LiteLoaderCC-Installer.zip
+
+installer/src-tauri/target/
+installer/src-tauri/gen/
+installer/src-tauri/resources/app-patched.asar

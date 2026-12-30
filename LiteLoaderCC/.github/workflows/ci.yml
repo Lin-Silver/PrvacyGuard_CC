@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    # 只改了这些文件时不用测试；同时改了别的文件仍会运行。
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**/*.md'
+  pull_request:
+    paths-ignore:
+      - 'site/**'
+      - 'docs/**'
+      - '**/*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true # builtin-plugins/anti-check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check the translations
+        run: node installer/check-i18n.mjs
+      - name: Test the home plugin and the backup
+        run: node --test tests/updates.test.cjs tests/claude-code.test.cjs tests/settings.test.cjs tests/installer-backup.test.cjs
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - name: Test the installer
+        working-directory: installer/src-tauri
+        run: cargo test --locked --lib

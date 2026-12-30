@@ -1,0 +1,11 @@
+{
+  "id": "anti-check",
+  "name": "Anti Check",
+  "version": "1.11.4",
+  "repository": "LiteLoaderCC/LiteloaderCC-AntiCheck",
+  "description": "Unified anti-block with natural real-hardware profiles, region/hardware/display preferences, full natural umber-finch inner-query encoders, matched GPU drivers, socket-compatible CPU/motherboard selection, region/timezone/locale fields, dynamic uptime/input counters, separate desktop/CLI sections and CLI telemetry rewriting while preserving session-linked identifiers",
+  "author": "WJZ_P",
+  "icon": "icon.svg",
+  "main": "main.cjs",
+  "renderer": "renderer.js"
+}

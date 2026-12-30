@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+*.log
+anti-check-runtime.json
+anti-check-runtime.json.*
+anti-check-key.json
+anti-check-proof-key.pem
+anti-check-cli-profile.json
+mock-runtime.json

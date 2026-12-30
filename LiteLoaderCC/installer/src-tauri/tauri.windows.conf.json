@@ -1,0 +1,25 @@
+{
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "LiteLoaderCC",
+        "width": 520,
+        "height": 344,
+        "minWidth": 420,
+        "minHeight": 308,
+        "resizable": true,
+        "center": true,
+        "decorations": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "nsis"
+    ],
+    "resources": [
+      "resources/liteloadercc-installer.ps1"
+    ]
+  }
+}

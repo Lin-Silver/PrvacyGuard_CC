@@ -1,0 +1,102 @@
+# 推送 v1.2.3 格式的标签后，构建 Windows、macOS 和 Linux 安装器并创建 Release。
+name: Installer release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            args: --bundles nsis
+          # One app for Intel and Apple silicon. The arm64 runners are often out
+          # of capacity, which cancels the release; this label ends in August 2027.
+          - os: macos-15-intel
+            name: macos
+            args: --bundles app --target universal-apple-darwin
+          # The oldest release that Claude supports, for its glibc.
+          - os: ubuntu-22.04
+            name: linux-x64
+            args: --bundles deb
+          - os: ubuntu-22.04-arm
+            name: linux-arm64
+            args: --bundles deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true # builtin-plugins/anti-check
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check the tag
+        run: node -e "const v = 'v' + require('./installer/src-tauri/tauri.conf.json').version; if (v !== process.env.GITHUB_REF_NAME) throw new Error('tag does not match ' + v + ' in tauri.conf.json')"
+      - name: Install the Linux libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - name: Add the macOS targets
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Test
+        run: node --test tests/updates.test.cjs tests/claude-code.test.cjs tests/settings.test.cjs tests/installer-backup.test.cjs
+      - name: Test the installer
+        working-directory: installer/src-tauri
+        run: cargo test --locked --lib
+      - name: Build
+        working-directory: installer
+        run: npm run build -- ${{ matrix.args }}
+      - name: Pack and verify the macOS app
+        if: runner.os == 'macOS'
+        working-directory: installer/src-tauri/target/universal-apple-darwin/release/bundle/macos
+        run: |
+          app="LiteLoaderCC Installer.app"
+          archive="LiteLoaderCC-Installer-$GITHUB_REF_NAME-macos-universal.zip"
+          ditto -c -k --keepParent "$app" "$archive"
+          unpacked=$(mktemp -d "$RUNNER_TEMP/liteloadercc.XXXXXX")
+          ditto -x -k "$archive" "$unpacked"
+          codesign --verify --deep --strict --verbose=2 "$unpacked/$app"
+          for arch in arm64 x86_64; do
+            lipo "$unpacked/$app/Contents/MacOS/liteloadercc-installer" -verify_arch "$arch"
+          done
+      - name: Name and verify the Linux package
+        if: runner.os == 'Linux'
+        working-directory: installer/src-tauri/target/release/bundle/deb
+        run: |
+          package="LiteLoaderCC-Installer-$GITHUB_REF_NAME-linux-$(dpkg --print-architecture).deb"
+          mv ./*.deb "$package"
+          sudo apt-get install -y "./$package"
+          test -x /usr/bin/liteloadercc-installer
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-${{ matrix.name }}
+          path: |
+            installer/src-tauri/target/release/bundle/nsis/*.exe
+            installer/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.zip
+            installer/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The artifacts keep their paths below target/, whose depth differs by platform.
+        run: |
+          find dist -type f -print0 | xargs -0 gh release create "$GITHUB_REF_NAME" \
+            --title "LiteLoaderCC $GITHUB_REF_NAME" --generate-notes --verify-tag
