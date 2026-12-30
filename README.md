@@ -1,4 +1,4 @@
-# Privacy Guard（隐私守卫）
+# Privacy Guard
 
 基于 [LiteLoaderCC](https://github.com/LiteLoaderCC/LiteloaderCC) 插件框架构建的 Claude Desktop 隐私插件（内置插件 `privacy-guard`，当前版本 `1.6.0`）。本仓库的 [`LiteLoaderCC/`](LiteLoaderCC/) 子目录是 LiteLoaderCC 分支源码快照。
 
