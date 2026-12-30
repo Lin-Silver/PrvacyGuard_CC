@@ -156,6 +156,7 @@ app.whenReady().then(async () => {
       if (target && target.open) target.querySelector('summary').click();
       return true;
     })()`);
+    await run(`(() => { window.scrollTo(0, 0); return window.scrollY; })()`);
     await wait(100);
     const shotExpanded = await win.webContents.capturePage();
     fs.writeFileSync(screenshotFile, shotExpanded.toPNG());
