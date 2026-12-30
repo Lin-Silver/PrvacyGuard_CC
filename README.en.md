@@ -26,7 +26,7 @@ The official built-in [Anti Check](https://github.com/LiteLoaderCC/LiteloaderCC-
 ## Install
 
 - Use the LiteLoaderCC installer ([`LiteLoaderCC/`](LiteLoaderCC/) is the fork source), start Claude, then Settings → LiteLoaderCC → Privacy Guard.
-- Or download the portable archive `LiteLoaderCC-Installer-v1.6.0-windows-x64-portable.zip` (Windows x64, unzip and run) from [Releases](https://github.com/Lin-Silver/PrvacyGuard_CC/releases), unzip it and run `liteloadercc-installer.exe` (keep it next to `resources/`, no installation needed).
+- Or download the minimal portable archive `LiteLoaderCC-Installer-v1.6.0-windows-x64-portable.zip` (Windows x64, ~3.1 MB, unzip anywhere) from [Releases](https://github.com/Lin-Silver/PrvacyGuard_CC/releases) and double-click `reinject-claude.bat`: it detects Claude Desktop, closes it, injects LiteLoaderCC, removes the auto-repair scheduled task and restarts Claude (asks for administrator; no installation needed, data stays in the `LiteLoaderCC\` folder next to the unzipped files).
 - Or copy the root plugin files (`plugin.json`, `main.cjs`, `logic.cjs`, `hooks.cjs`, `renderer.js`, `timezone-mainworld.js`, `timezone-preload.cjs`, `icon.svg`) into `privacy-guard/` inside LiteLoaderCC's plugin directory (default `%APPDATA%\LiteLoaderCC\plugins\privacy-guard`) and restart Claude.
 
 Settings live under the `privacy-guard` key of `plugins/plugin-host.json` (`enabled`, `observe`, `channels`, `timezone`). See [TECHNICAL.md](TECHNICAL.md).

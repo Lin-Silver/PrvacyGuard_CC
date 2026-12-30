@@ -26,7 +26,7 @@
 ## 安装
 
 - 使用 LiteLoaderCC 安装器（[`LiteLoaderCC/`](LiteLoaderCC/) 为分支源码）注入后启动 Claude：设置 → LiteLoaderCC → Privacy Guard。
-- 或从 [Releases](https://github.com/Lin-Silver/PrvacyGuard_CC/releases) 下载便携版压缩包 `LiteLoaderCC-Installer-v1.6.0-windows-x64-portable.zip`（Windows x64，解压即用），解压后运行 `liteloadercc-installer.exe`（需与 `resources/` 同目录，无需安装）。
+- 或从 [Releases](https://github.com/Lin-Silver/PrvacyGuard_CC/releases) 下载最小便携版 `LiteLoaderCC-Installer-v1.6.0-windows-x64-portable.zip`（Windows x64，约 3.1 MB，解压到任意路径即可用）：双击其中的 `reinject-claude.bat`，它会自动检测 Claude Desktop、关闭 Claude、注入 LiteLoaderCC、取消自动修复计划任务并重新启动 Claude（需要管理员权限；无需安装，数据在解压目录旁的 `LiteLoaderCC\`）。
 - 或把根目录插件文件（`plugin.json`、`main.cjs`、`logic.cjs`、`hooks.cjs`、`renderer.js`、`timezone-mainworld.js`、`timezone-preload.cjs`、`icon.svg`）复制到插件目录的 `privacy-guard/`（默认 `%APPDATA%\LiteLoaderCC\plugins\privacy-guard`），重启 Claude。
 
 设置保存在 `plugins/plugin-host.json` 的 `privacy-guard` 键下（`enabled`、`observe`、`channels`、`timezone`）。详见 [TECHNICAL.md](TECHNICAL.md)。
